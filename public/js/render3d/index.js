@@ -9,6 +9,7 @@ import { Units3D } from "./units.js";
 import { Props3D, drawnBy3D } from "./props.js";
 import { Fx3D } from "./fx3d.js";
 import { Overlay2D } from "./overlay2d.js";
+import { GroundLayer } from "./ground.js";
 
 const now = () => performance.now() / 1000;
 let VW = VIEW_W, VH = VIEW_H;
@@ -34,6 +35,7 @@ export class Renderer3D {
     this.props = new Props3D(this.engine.scene);
     this.drawnBy3D = drawnBy3D;
     this.fx3d = new Fx3D(this.engine.scene);
+    this.ground = new GroundLayer(this.engine.scene);
     this.overlay = new Overlay2D(this.ov);
     this.focusY = 0.5;
     this.maxHoles = 120;
@@ -161,6 +163,7 @@ export class Renderer3D {
   onMap() {
     this.map3d.build(G);
     this.props.build(G);
+    this.ground.build(G);
     this.units.clear();
     this.fx3d.reset();
     this.overlay.hideTitles();
@@ -304,21 +307,22 @@ export class Renderer3D {
     const r = this.engine.renderer;
     r.render(this.engine.scene, this.engine.camera);
 
-    // ── 2D 오버레이 (같은 캔버스 위에 얹기)
+    // ── 지면 연출: 월드 좌표로 그려 3D 바닥 판 텍스처로 입힌다 (판정 범위와 1:1)
+    this.ground.begin(cxw, cyw);
+    this.overlay.drawGroundLayer(this.ground, t);
+    this.overlay.drawSkillLayerGlow(this.ground, t, drawSkillFx);
+    // 다음에 쓸 스킬(기본 칸)의 사거리·조준 지점을 옅게
+    {
+      const sid = G.char?.skills?.[0];
+      if (sid && SKILLS[sid]) this.overlay.drawAimPreviewGround(this.ground, t, SKILLS[sid]);
+    }
+    this.ground.end();
+
+    // ── 2D 오버레이 (화면에 얹는 층: 이름표·체력바·아이템·조준점)
     const ctx = this.overlay.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
-    // 지면 변환: 2D 스킬 연출·투사체를 3D 지면에 맞춰 그린다
-    this.overlay.setGround(cxw, cyw, this.overlay.project);
-    this.overlay.drawSkillLayer(t, drawSkillFx);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.overlay.drawGround(t);
     this.overlay.drawWorldBits(t);
-    // 바닥 스킬 미리보기: 다음에 쓸 스킬(기본 칸) 위치를 조준점에 옅게 보여 준다
-    {
-      const sid = G.char?.skills?.[0];
-      if (sid && SKILLS[sid]) this.overlay.drawAimPreview(t, SKILLS[sid]);
-    }
     this.overlay.drawOverhead(t);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = Math.min(1, Math.max(0, this.overlay.bright ?? 0));
@@ -336,6 +340,7 @@ export class Renderer3D {
   dispose() {
     this.map3d.dispose();
     this.props.dispose();
+    this.ground.dispose();
     this.units.clear();
     this.fx3d.dispose();
     this.engine.renderer.dispose();

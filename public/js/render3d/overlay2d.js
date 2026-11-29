@@ -2,6 +2,7 @@
 // 3D 좌표를 화면 좌표로 투영해서 2D로 또렷하게 그린다 (캔버스가 작아도 글자는 선명).
 import { G, isAllyFx, isFoeEnt, titleDesign, itemIcon, dtFrame, shakeEnabled, baked_, bakedFrame } from "./app.js";
 import { MONSTERS, BOSSES } from "/shared/zones.js";
+import { glyphWorld } from "./ground.js";
 import { RARITY_COLOR } from "/shared/items.js";
 
 const now = () => performance.now() / 1000;
@@ -54,7 +55,7 @@ export class Overlay2D {
     this.ctx.imageSmoothingEnabled = false;
     this.W = canvas.width; this.H = canvas.height;
     this.project = null;      // (wx, wy, h, out) => 화면 px
-    this.pxPerWorld = 1;      // 월드 1px당 화면 px
+    this.pxPerWorld = 1;      // 월드 1px당 화면 px (3D 표시 크기 = 원근 배율)
     this.camYaw = 0;
     this.titleLayer = null;
     this.titleImgs = new Map();
@@ -67,40 +68,6 @@ export class Overlay2D {
     this.ctx.imageSmoothingEnabled = false;
   }
 
-  /** 지면(world px) → 화면 px 아핀 변환: 카메라 투영에서 x·y 배율을 뽑아 둔다 */
-  /**
-   * 지면 좌표(월드 px) → 화면 변환을 아핀 행렬로 잡는다.
-   * 숄더뷰에서는 지면이 비스듬히 보여 가로·세로 배율이 다르고 기울기도 생긴다.
-   * 두 축(+64px x, +64px y)을 실제 투영해 6개 값(회전·기울임 포함)을 모두 구한다 → 2D 연출이 3D 바닥에 정확히 눕는다.
-   */
-  setGround(cxw, cyw, project) {
-    const a = { x: 0, y: 0 }, b = { x: 0, y: 0 }, c = { x: 0, y: 0 };
-    project(cxw, cyw, 0, a);
-    project(cxw + 64, cyw, 0, b);
-    project(cxw, cyw + 64, 0, c);
-    const m11 = (b.x - a.x) / 64 || 1, m12 = (b.y - a.y) / 64 || 0;
-    const m21 = (c.x - a.x) / 64 || 0, m22 = (c.y - a.y) / 64 || 1;
-    this.ground = {
-      ox: a.x, oy: a.y, cxw, cyw, m11, m12, m21, m22,
-      dx: a.x - cxw * m11 - cyw * m21, dy: a.y - cxw * m12 - cyw * m22,
-    };
-  }
-
-  /** 지면 좌표계로 캔버스를 맞춘다 (2D 이펙트 코드를 그대로 재사용하기 위함) */
-  applyGround(ctx) {
-    const g = this.ground;
-    if (!g) return false;
-    ctx.setTransform(g.m11, g.m12, g.m21, g.m22, g.dx, g.dy);
-    return true;
-  }
-
-  /** 지면 좌표를 다시 화면 좌표로 (아핀 행렬의 역변환 근사: 위 변환에 그대로 통과) */
-  groundToScreen(wx, wy) {
-    const g = this.ground;
-    if (!g) return { x: wx, y: wy };
-    return { x: g.m11 * wx + g.m21 * wy + g.dx, y: g.m12 * wx + g.m22 * wy + g.dy };
-  }
-
   clear() { this.ctx.clearRect(0, 0, this.W, this.H); }
 
   // ── 좌표 투영 (렌더러가 매 프레임 넣어 줌)
@@ -110,115 +77,134 @@ export class Overlay2D {
     return o;
   }
 
-  /** 바닥 예고·장판·아이템: 3D 지면 위에 눕혀 그리되 글자 없이 도형만 (가독성 우선) */
-  drawGround(t) {
-    const ctx = this.ctx;
-    // 구역 장판
+  // ── 지면 연출(장판·공격 예고·조준 미리보기)
+  //  3D 바닥 텍스처(월드 좌표)에 그리므로 판정 범위와 정확히 겹친다.
+  //  화면 좌표 변환은 하지 않는다 → 숄더뷰에서도 위치가 어긋나지 않는다.
+
+  /** 구역 장판과 공격 예고를 바닥 층에 그린다 */
+  drawGroundLayer(gl, t) {
+    const ctx = gl.base.ctx;
+    // 같은 캔버스에 이어 그리므로 이번 프레임 그림만 남긴다
+    ctx.save();
+
+    // ── 구역 장판
     for (const z of G.zones.values()) {
       let x = z.x, y = z.y;
       if (z.fol) { const f = G.ents.get(z.fol); if (f) { x = f.rx; y = f.ry; } }
-      const pt = this.p(x, y, 0), r = z.r * this.pxPerWorld;
-      if (pt.x < -r * 2 || pt.x > this.W + r * 2 || pt.y < -r * 2 || pt.y > this.H + r * 2) continue;
+      if (!gl.visible(x, y, z.r)) continue;
       const ally = isAllyFx(z);
       ctx.fillStyle = ally ? "rgba(120,220,255,0.10)" : "rgba(160,40,200,0.16)";
       ctx.strokeStyle = ally ? "rgba(120,220,255,0.6)" : "rgba(180,60,255,0.7)";
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 4]); ctx.lineDashOffset = -t * 12;
-      ctx.beginPath(); ctx.ellipse(pt.x, pt.y, r, r * 0.62, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, z.r, 0, 7); ctx.fill(); ctx.stroke();
       ctx.setLineDash([]);
     }
-    // 공격 예고
+
+    // ── 공격 예고 (모양별로 실제 판정 범위 그대로)
     for (const s of G.tels.values()) {
       const k = Math.min(1, (t - s.t0) / Math.max(0.05, s.d));
+      if (!gl.visible(s.x, s.y, (s.r2 ?? s.r ?? 0) + 8)) continue;
       const ally = isAllyFx(s);
       const edge = ally ? "rgba(120,220,255,0.9)" : s.gh === 1 ? "rgba(210,130,255,0.95)" : s.gh === 2 ? "rgba(255,175,60,0.95)" : "rgba(255,70,60,0.95)";
       const fill = ally ? "rgba(120,220,255,0.12)" : s.gh === 1 ? "rgba(160,80,255,0.22)" : s.gh === 2 ? "rgba(255,150,40,0.22)" : "rgba(255,40,40,0.26)";
       const prog = ally ? "rgba(120,220,255,0.22)" : s.gh === 1 ? "rgba(180,100,255,0.45)" : s.gh === 2 ? "rgba(255,160,50,0.45)" : "rgba(255,80,45,0.5)";
-      const pt = this.p(s.x, s.y, 0), R = this.pxPerWorld;
       ctx.lineWidth = 1.5; ctx.strokeStyle = edge;
       if (s.sh === "c") {
-        const r = s.r * R;
-        ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(pt.x, pt.y, r, r * 0.62, 0, 0, 7); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = prog; ctx.beginPath(); ctx.ellipse(pt.x, pt.y, r * k, r * 0.62 * k, 0, 0, 7); ctx.fill();
+        const r = s.r;
+        ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = prog; ctx.beginPath(); ctx.arc(s.x, s.y, r * k, 0, 7); ctx.fill();
       } else if (s.sh === "ring") {
-        const r1 = s.r * R, r2 = s.r2 * R;
+        const r1 = s.r, r2 = s.r2;
         ctx.fillStyle = fill;
-        ctx.beginPath(); ctx.ellipse(pt.x, pt.y, r2, r2 * 0.62, 0, 0, 7); ctx.ellipse(pt.x, pt.y, r1, r1 * 0.62, 0, 0, 7, true); ctx.fill("evenodd"); ctx.stroke();
-        ctx.beginPath(); ctx.ellipse(pt.x, pt.y, r1, r1 * 0.62, 0, 0, 7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(s.x, s.y, r2, 0, 7); ctx.arc(s.x, s.y, r1, 0, 7, true); ctx.fill("evenodd"); ctx.stroke();
+        ctx.beginPath(); ctx.arc(s.x, s.y, r1, 0, 7); ctx.stroke();
         const rr = r1 + (r2 - r1) * k;
         ctx.fillStyle = prog;
-        ctx.beginPath(); ctx.ellipse(pt.x, pt.y, rr, rr * 0.62, 0, 0, 7); ctx.ellipse(pt.x, pt.y, r1, r1 * 0.62, 0, 0, 7, true); ctx.fill("evenodd");
+        ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, 7); ctx.arc(s.x, s.y, r1, 0, 7, true); ctx.fill("evenodd");
       } else if (s.sh === "cone") {
-        const half = (s.arc * Math.PI) / 360, r = s.r * R;
-        ctx.save(); ctx.translate(pt.x, pt.y); ctx.scale(1, 0.62);
-        ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, s.a - half, s.a + half); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = prog; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * k, s.a - half, s.a + half); ctx.closePath(); ctx.fill();
-        ctx.restore();
+        const half = (s.arc * Math.PI) / 360;
+        ctx.fillStyle = fill;
+        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.arc(s.x, s.y, s.r, s.a - half, s.a + half); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = prog;
+        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.arc(s.x, s.y, s.r * k, s.a - half, s.a + half); ctx.closePath(); ctx.fill();
       } else if (s.sh === "r") {
-        const l = s.l * R, w = s.w * R;
-        ctx.save(); ctx.translate(pt.x, pt.y); ctx.rotate(s.a); ctx.scale(1, 0.62);
-        ctx.fillStyle = fill; ctx.fillRect(0, -w / 2, l, w); ctx.strokeRect(0, -w / 2, l, w);
-        ctx.fillStyle = prog; ctx.fillRect(0, -w / 2, l * k, w);
+        ctx.save();
+        ctx.translate(s.x, s.y); ctx.rotate(s.a);
+        ctx.fillStyle = fill; ctx.fillRect(0, -s.w / 2, s.l, s.w); ctx.strokeRect(0, -s.w / 2, s.l, s.w);
+        ctx.fillStyle = prog; ctx.fillRect(0, -s.w / 2, s.l * k, s.w);
         ctx.restore();
       } else if (s.sh === "flood") {
         for (const [px, py, pr] of s.pts ?? []) {
-          const q = this.p(px, py, 0), rr = pr * R;
+          if (!gl.visible(px, py, pr)) continue;
           ctx.strokeStyle = "rgba(160,255,220,0.95)"; ctx.setLineDash([5, 3]);
-          ctx.beginPath(); ctx.ellipse(q.x, q.y, rr, rr * 0.62, 0, 0, 7); ctx.stroke();
+          ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.stroke();
           ctx.setLineDash([]);
         }
       }
-      if (s.g) this.glyph(pt.x, pt.y, s.g, t, s.r * R);
-    }
-  }
-
-  glyph(x, y, g, t, r = 40) {
-    const ctx = this.ctx, s = Math.max(8, Math.min(30, r * 0.34));
-    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.62);
-    if (g === 1) {
-      ctx.strokeStyle = `rgba(255,220,90,${0.75 + Math.sin(t * 6) * 0.2})`; ctx.lineWidth = 2;
-      ctx.beginPath(); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i * 4 * Math.PI) / 5; ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * s, Math.sin(a) * s); } ctx.closePath(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, 0, s * 1.25, 0, 7); ctx.stroke();
-    } else {
-      ctx.strokeStyle = "rgba(255,70,70,0.85)"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(0, 0, s, 0, 7); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-s, -s * 0.2); ctx.lineTo(-s * 0.2, s * 0.3); ctx.lineTo(s * 0.3, -s * 0.4); ctx.lineTo(s, s * 0.2); ctx.stroke();
+      if (s.g) glyphWorld(ctx, s.x, s.y, s.g, t, s.r ?? 40);
     }
     ctx.restore();
+    gl.markBase();
   }
 
-  /** 스킬 연출(2D 코드 그대로) + 투사체를 3D 지면 위에 얹는다 */
-  drawSkillLayer(t, drawSkillFx) {
-    const ctx = this.ctx;
-    if (!G.map) return;
+  /** 바닥 스킬 미리보기: 조준 지점의 사거리·반경을 옅게 (지면 층) */
+  drawAimPreviewGround(gl, t, skill) {
+    const me = G.ents.get(G.you);
+    if (!me || !skill || G.me?.dead) return;
+    const ctx = gl.base.ctx;
     ctx.save();
-    if (!this.applyGround(ctx)) { ctx.restore(); return; }
-    const cx = this.ground.cxw, cy = this.ground.cyw;
-    // 2D 스킬 이펙트는 월드 좌표 기준이므로 카메라 기준점을 그대로 넘긴다
-    drawSkillFx(ctx, cx, cy);
-    // 투사체: 굽은 프레임을 지면 위에 그린다
+    if (skill.range) {
+      ctx.strokeStyle = "rgba(150,220,255,0.22)"; ctx.lineWidth = 1;
+      ctx.setLineDash([3, 5]); ctx.lineDashOffset = -t * 14;
+      ctx.beginPath(); ctx.arc(me.rx, me.ry, skill.range, 0, 7); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const ally = skill.aim === "ally";
+    ctx.strokeStyle = ally ? "rgba(140,255,170,0.95)" : "rgba(255,225,130,0.95)";
+    ctx.fillStyle = ally ? "rgba(140,255,170,0.16)" : "rgba(255,225,130,0.14)";
+    ctx.lineWidth = 1.6;
+    const rad = Math.max(6, this.pxPerWorld * 0.5);
+    ctx.beginPath(); ctx.arc(G.mouse.wx, G.mouse.wy, rad, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(G.mouse.wx, G.mouse.wy, rad, 0, 7); ctx.stroke();
+    ctx.restore();
+    gl.markBase();
+  }
+
+  /** 스킬 연출·투사체를 지면 발광 층에 그린다 (2D 코드 그대로, 월드 좌표) */
+  drawSkillLayerGlow(gl, t, drawSkillFx) {
+    if (!G.map) return;
+    const ctx = gl.glow.ctx;
+    ctx.save();
+    // 2D 스킬 이펙트는 (월드 - 중심) 좌표를 쓰므로 중심을 0으로 주면 월드 좌표 그대로가 된다
+    drawSkillFx(ctx, 0, 0);
+    // 투사체: 굽은 프레임을 지면에 눕혀 그린다
     for (const [, p] of G.projectiles) {
       const age = t - p.t0;
       const dist = age * p.v;
       if (dist > p.r + 20) continue;
       const x = p.x + Math.cos(p.a) * dist, y = p.y + Math.sin(p.a) * dist;
+      if (!gl.visible(x, y, 40)) continue;
       const b = p.fx ? baked_(p.fx, p.pal ?? null) : null;
       const f = b ? bakedFrame(b, age) : null;
       if (f) {
         const s = p.s ?? (b.w > 140 ? 0.6 : 0.8);
         ctx.save();
-        ctx.translate(Math.round(x), Math.round(y));
+        ctx.translate(x, y);
         const flip = Math.cos(p.a) < 0;
-        const angle = flip ? p.a - Math.PI : p.a;
-        ctx.rotate(angle); if (flip) ctx.scale(-1, 1);
-        ctx.drawImage(f, Math.round(-b.ox * s), Math.round(-b.oy * s), Math.round(b.w * s), Math.round(b.h * s));
+        ctx.rotate(flip ? p.a - Math.PI : p.a);
+        if (flip) ctx.scale(-1, 1);
+        // 지면에 누인 그림: 세로를 0.7로 눌러 위에서 본 느낌
+        ctx.scale(1, 0.7);
+        ctx.drawImage(f, -b.ox * s, -b.oy * s, b.w * s, b.h * s);
         ctx.restore();
       } else {
         ctx.fillStyle = isAllyFx(p) ? "#9ef" : "#f84";
-        ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+        ctx.fillRect(x - 2, y - 2, 4, 4);
       }
     }
     ctx.restore();
+    gl.markGlow();
   }
 
   /** 아이템·투사체(작은 도형)·빛줄기 */
@@ -463,35 +449,6 @@ export class Overlay2D {
       }
     }
   }
-
-  /** 바닥 스킬 미리보기: 현재 조준 지점에 스킬 사거리·반경을 옅게 보여 준다 */
-  drawAimPreview(t, skill) {
-    const me = G.ents.get(G.you);
-    if (!me || !skill || G.me?.dead) return;
-    const ctx = this.ctx;
-    const R = this.pxPerWorld;
-    const pt = this.p(G.mouse.wx, G.mouse.wy, 0);
-    const reach = skill.range ? skill.range : null;
-    ctx.save();
-    // 사거리 원 (얇게)
-    if (reach) {
-      const c = this.p(me.rx, me.ry, 0);
-      ctx.strokeStyle = "rgba(150,220,255,0.22)"; ctx.lineWidth = 1;
-      ctx.setLineDash([3, 5]); ctx.lineDashOffset = -t * 14;
-      ctx.beginPath(); ctx.ellipse(c.x, c.y, reach * R, reach * R * 0.62, 0, 0, 7); ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    // 조준 지점 표시
-    const ally = skill.aim === "ally";
-    ctx.strokeStyle = ally ? "rgba(140,255,170,0.95)" : "rgba(255,225,130,0.95)";
-    ctx.fillStyle = ally ? "rgba(140,255,170,0.16)" : "rgba(255,225,130,0.14)";
-    ctx.lineWidth = 1.6;
-    const rad = Math.max(6, R * 0.5);
-    ctx.beginPath(); ctx.ellipse(pt.x, pt.y, rad, rad * 0.62, 0, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(pt.x, pt.y, rad, rad * 0.62, 0, 0, 7); ctx.stroke();
-    ctx.restore();
-  }
-
 
   text(text, x, y, col = "#fff", font = "10px Galmuri9") {
     const c = labelImg(text, col, font);
