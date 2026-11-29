@@ -15,6 +15,7 @@ export class LocalNet {
       close: () => {},
     };
     world.onOpen(this.conn);
+    globalThis.__world = world; // 검증용(데모 한정): 디버그 빌드에서 시간을 앞당길 때 쓴다
     addEventListener("beforeunload", () => world.saveAll());
     setInterval(() => world.saveAll(), 10_000);
   }

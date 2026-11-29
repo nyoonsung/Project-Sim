@@ -44,11 +44,20 @@ export function touchAimTick() {
   // 움직이는 중엔 조이스틱 방향 앞쪽(±75°)의 적만 노림 → 가고 싶은 방향으로 공격·스킬이 나감. 멈추면 가장 가까운 적
   const t = moving ? enemyAhead(me, lastDir, 75) : nearestEnemy();
   const ahead = { x: me.rx + lastDir[0] * 80, y: me.ry + lastDir[1] * 80 };
-  G.touchTarget = t ? { x: t.rx, y: t.ry } : ahead;
   G.touchAhead = ahead; G.touchMoving = moving;
-  const faceTarget = t && (!moving || performance.now() / 1000 < (G.faceTargetUntil ?? 0));
-  const f = faceTarget ? G.touchTarget : ahead;
-  G.mouse.wx = f.x; G.mouse.wy = f.y;
+  // 3D 숄더뷰: 조준점은 화면 중앙(카메라 정면). 손가락으로 직접 조준 중이면 그 지점을 유지한다.
+  if (G.renderer?.mode === "3d" && G.renderer.aimAsCenter) {
+    if (!G.touchDirect) {
+      G.renderer.aimAt(0, 0);
+      G.touchTarget = { x: G.mouse.wx, y: G.mouse.wy };
+    }
+  } else {
+    G.touchDirect = false;
+    G.touchTarget = t ? { x: t.rx, y: t.ry } : ahead;
+    const faceTarget = t && (!moving || performance.now() / 1000 < (G.faceTargetUntil ?? 0));
+    const f = faceTarget ? G.touchTarget : ahead;
+    G.mouse.wx = f.x; G.mouse.wy = f.y;
+  }
   // 대시가 들어 있는 칸은 원호에서 숨김(오른쪽 대시 버튼으로 사용), 자동 사용 표시
   const skills = G.char?.skills ?? [];
   // 칸 표시는 스킬 구성·자동 설정이 바뀔 때만 다시
@@ -74,6 +83,14 @@ export function touchAimTick() {
     dash._cd = left;
   }
 }
+/** 3D 숄더뷰: 스킬 버튼을 누른 채 끌어 직접 조준 (누르는 동안엔 조준만, 떼면 시전) */
+export function directAimAt(clientX, clientY, slot) {
+  const id = G.char?.skills?.[slot];
+  const r = G.renderer?.aimFromScreen?.(clientX, clientY, id);
+  if (r) { G.touchTarget = { x: r.x, y: r.y }; G.touchDirect = true; }
+  return r;
+}
+
 function cdLeftOf(id) { return G.me?.cds?.[id] ? Math.max(0, G.me.cds[id] / 1000 - (performance.now() / 1000 - G.meAt)) : 0; }
 
 function joystick() {
@@ -136,7 +153,9 @@ function skillButtons() {
     if (i === 0) el.classList.add("big");
     el.style.setProperty("--tx", pos[i][0] + "px");
     el.style.setProperty("--ty", pos[i][1] + "px");
-    let pid = null;
+    let pid = null, aimId = null;
+    // 누른 채 끌면 직접 조준: 손가락 위치의 바닥 지점을 조준점으로 (3D 숄더뷰). 2D는 기존 그대로.
+    const directAim = () => G.renderer?.mode === "3d" && !!G.renderer.aimFromScreen;
     el.addEventListener("pointerdown", (e) => {
       if (pid !== null) return;
       pid = e.pointerId;
@@ -144,14 +163,26 @@ function skillButtons() {
       el.classList.add("down");
       touchAimTick();
       if (i === 0) G.touchHeld.add(0);
-      tryCast(i);
+      if (directAim() && i > 0) { aimId = pid; directAimAt(e.clientX, e.clientY, i); }
+      else tryCast(i);
       e.preventDefault(); e.stopPropagation();
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== aimId) return;
+      directAimAt(e.clientX, e.clientY, i);
+      e.preventDefault();
     });
     const end = (e) => {
       if (e.pointerId !== pid) return;
       pid = null;
       el.classList.remove("down");
       if (i === 0) G.touchHeld.delete(0);
+      // 직접 조준: 손을 떼는 순간 그 지점으로 시전 (누르는 동안은 조준만)
+      if (e.pointerId === aimId) {
+        aimId = null;
+        const at = directAimAt(e.clientX, e.clientY, i);
+        tryCast(i, at ? { x: at.x, y: at.y } : undefined);
+      }
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
@@ -183,6 +214,32 @@ function dashButton(toast) {
   return btn;
 }
 
+/** 오른쪽 빈 곳을 드래그하면 카메라 회전 (3D 숄더뷰). 버튼·창 위에서는 동작하지 않는다. */
+function cameraZone() {
+  const zone = h("div", { id: "cam-zone" });
+  let id = null, lx = 0, ly = 0, moved = 0;
+  const active = () => G.renderer?.mode === "3d" && G.viewShoulder && G.renderer.rotateCamera;
+  zone.addEventListener("pointerdown", (e) => {
+    if (!active() || id !== null) return;
+    id = e.pointerId; lx = e.clientX; ly = e.clientY; moved = 0;
+    zone.setPointerCapture(id);
+    e.preventDefault();
+  });
+  zone.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 3) G.renderer.rotateCamera(dx, dy, 2.2); // 손가락은 조금 더 크게 돌린다
+    e.preventDefault();
+  });
+  const end = (e) => { if (e.pointerId === id) { id = null; } };
+  zone.addEventListener("pointerup", end);
+  zone.addEventListener("pointercancel", end);
+  zone.addEventListener("lostpointercapture", end);
+  addEventListener("blur", () => { id = null; });
+  return zone;
+}
+
 export function setupTouch({ openNpc, interactTarget, toast }) {
   document.body.classList.add("touch");
   G.touch = true;
@@ -191,6 +248,7 @@ export function setupTouch({ openNpc, interactTarget, toast }) {
   const ui = $("#ui");
   const [zone, base] = joystick();
   ui.prepend(zone);
+  ui.prepend(cameraZone());
   ui.append(base);
   skillButtons();
   ui.append(dashButton(toast));

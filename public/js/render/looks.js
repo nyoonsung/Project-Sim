@@ -43,7 +43,7 @@ const WEAPON = {
   staff: "weapon_red_magic_staff", mace: "weapon_mace", hammer: "weapon_big_hammer",
 };
 // 사람형 몬스터
-const MON = {
+export const MON = {
   skeleton: ["skelet"], skel_archer: ["skelet", TINT.bone], goblin: ["goblin"], goblin_spear: ["goblin", TINT.green], goblin_shaman: ["orc_shaman"],
   cultist: ["necromancer", TINT.rot], ember_knight: ["orc_warrior", TINT.fire], forge_brute: ["masked_orc", TINT.fire], frost_knight: ["orc_warrior", TINT.ice],
   ice_archer: ["ice_zombie"], storm_guard: ["masked_orc", TINT.storm], tempest_mage: ["orc_shaman", TINT.storm], fallen_paladin: ["knight_m", TINT.dark],
@@ -55,7 +55,7 @@ const MON = {
   poison_spore: ["ogre", TINT.swamp],
 };
 // 보스 (몸, 색, 크기 배율)
-const BOSS = {
+export const BOSS = {
   skeleton_lord: ["big_zombie", TINT.bone, 2.4], goblin_chief: ["ogre", TINT.green, 2.2], ogre_king: ["ogre", null, 2.5], rot_queen: ["big_zombie", TINT.rot, 2.4],
   magma_golem: ["big_demon", TINT.fire, 2.4], furnace_giant: ["ogre", TINT.fire, 2.7], frost_witch: ["necromancer", TINT.ice, 3.2], frost_lord: ["big_zombie", TINT.ice, 2.6],
   thunder_apostle: ["big_demon", TINT.storm, 2.4], fallen_inquisitor: ["necromancer", TINT.gold, 3.2], fallen_archangel: ["big_demon", TINT.holy, 2.6],

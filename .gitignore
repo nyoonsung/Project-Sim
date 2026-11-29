@@ -8,3 +8,11 @@ demo/dist/
 cf-dist/
 .wrangler/
 .dev.vars
+
+# 로컬 검증 산출물(배포·커밋 제외)
+artifacts/
+public/__demo/
+public/__download/
+*.patch
+.freecode/
+.freecode-source-ready

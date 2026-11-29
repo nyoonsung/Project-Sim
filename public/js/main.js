@@ -1,11 +1,10 @@
 // 시작점: 로그인 → 게임 연결 → 입력·렌더 루프
-import { G, onMessage, inputTick, tryCast, updateMouseWorld, send, usePotion } from "./game.js";
+import { G, onMessage, inputTick, tryCast, updateMouseWorld, send, usePotion, localStep, moveDir, netClock, isAllyFx, isFoeEnt } from "./game.js";
 import { pixImg } from "./ui/pix.js";
 import { slotForCode, potionForCode, slotForMouse } from "./keys.js";
 import { isTouchDevice, setupTouch, touchAimTick } from "./ui/touch.js";
 import { unlockAudio, toggleSound, soundOn, sfx, toggleShake, shakeEnabled, addTrauma, warmSounds } from "./feel.js";
 import { startMusic, setSceneFn, themeForZone } from "./music.js";
-import { preset, Q } from "./quality.js";
 import { floorKind, dungeonMax } from "/shared/zones.js";
 import { loadDT2, frame } from "./render/dt2.js";
 import { dtLookFor, drawDT } from "./render/looks.js";
@@ -14,6 +13,16 @@ import { Net } from "./net.js";
 import { watchUpdates, onTown, autoReconnect, latestVersion, reloadNow } from "./update.js";
 import { VERSION } from "./version.js";
 import { Renderer } from "./render/world.js";
+import { preset, Q, render3dFailed, markRender3dFailed, setRenderMode, tickQuality } from "./quality.js";
+import { VIEW, saveView, toggleViewMode } from "./viewcfg.js";
+import { SKILLS, skillReach } from "/shared/skills.js";
+import { tickFeel } from "./feel.js";
+import { tickSkillFx, drawSkillFx } from "./render/skillfx.js";
+import { itemIcon } from "./ui/icons.js";
+import { titleDesign } from "/shared/titles.js";
+import { ANIM_TIME } from "./render/sprites.js";
+import { baked_, bakedFrame } from "./render/fx.js";
+import { dtReady } from "./render/dt2.js";
 import { $, h, closeAll, openWins, toggleWin, refreshWin, isOpen, closeWin } from "./ui/dom.js";
 import * as HUD from "./ui/hud.js";
 import * as WIN from "./ui/windows.js";
@@ -255,12 +264,94 @@ function resize() {
   G.scale = scale;
 }
 
+/** 3D 지원 사전 검사 */
+function canWebGL() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
+}
+/** 3D 청크는 따로 묶이므로, 게임 상태와 함수를 이 한 곳에서 넘겨 준다 (같은 G를 공유) */
+function provideAppTo3D() {
+  globalThis.__ABYSS_APP = {
+    G, localStep, moveDir, netClock, isAllyFx, isFoeEnt,
+    tickQuality, preset, tickFeel, tickSkillFx, drawSkillFx,
+    dtLookFor, drawDT, dtReady, ANIM_TIME, baked_, bakedFrame,
+    titleDesign, itemIcon, dtFrame: frame, shakeEnabled,
+    VIEW, saveView, toggleViewMode, SKILLS, skillReach,
+    uiToast: (t) => HUD.toast(t, "info"),
+  };
+}
+let r3d = null, loading3d = null;
+/** 2D 렌더러로 되돌린다 (실행 중 실패·사용자 선택 공용) */
+function use2D() {
+  document.getElementById("view3d")?.remove();
+  document.body.classList.remove("mode3d");
+  const cv = $("#view");
+  cv.style.background = ""; cv.style.zIndex = ""; cv.style.imageRendering = "pixelated";
+  const old = G.renderer;
+  G.renderer = new Renderer(cv);
+  Q.render = "2d";
+  if (old !== G.renderer) try { old?.dispose?.(); } catch {}
+  return G.renderer;
+}
+/** 3D 렌더러를 지연 로딩해 붙인다. 실패하면 2D로 폴백하고 이 기기에 기록한다. */
+async function use3D() {
+  if (Q.render === "2d" || render3dFailed() || !canWebGL()) return use2D();
+  try {
+    loading3d ??= (async () => {
+      provideAppTo3D();
+      const mod = await import(/* @vite-ignore */ "./render3d/index.js");
+      r3d = new mod.Renderer3D($("#view"));
+      loading3d = null;
+      return r3d;
+    })();
+    const r = await loading3d;
+    r.onLost = () => { markRender3dFailed(); HUD.toast("3D 그래픽을 유지하지 못해 2D로 전환했어요.", "info"); swap2D(); };
+    G.renderer = r;
+    Q.render = "3d";
+    G.viewShoulder = VIEW.mode === "shoulder";
+    document.body.classList.add("mode3d");
+    document.body.classList.toggle("shoulder3d", G.viewShoulder);
+    resize();
+    r.syncCss();
+    return r;
+  } catch (e) {
+    console.warn("3D 렌더러를 켜지 못했습니다.", e);
+    markRender3dFailed();
+    return use2D();
+  }
+}
+let swapping = false;
+function swap2D() {
+  if (swapping) return;
+  swapping = true;
+  use2D();
+  resize();
+  if (G.map) G.renderer.onMap();
+  swapping = false;
+}
+/** 시작할 때: 저장된 모드로 렌더러 생성 */
+async function createRenderer() {
+  const r = await use3D();
+  if (G.map) r.onMap();
+  return r;
+}
+/** 설정 화면에서 그래픽 모드 전환 */
+export async function switchRenderMode(m) {
+  if (swapping) return;
+  setRenderMode(m);
+  if (m === "2d") { swap2D(); HUD.toast("2D(가벼움) 모드로 바꿨어요.", "info"); return; }
+  try { localStorage.removeItem("abyss.gfx3dFail"); } catch {}
+  const r = await use3D();
+  resize();
+  if (G.map) r.onMap();
+  HUD.toast(Q.render === "3d" ? "3D 모드로 바꿨어요." : "이 기기에서는 3D를 켤 수 없어 2D로 시작해요.", "info");
+}
+
 async function startGame() {
   $("#login").classList.add("hidden");
   $("#game").classList.remove("hidden");
   G.ui = ui;
   window.__game = G; // 디버그용 (서버가 모든 판정을 하므로 조작해도 의미 없음)
-  G.renderer = new Renderer($("#view"));
+  await createRenderer();
   HUD.buildHud();
   if (isTouchDevice()) setupTouch({ openNpc: WIN.openNpc, interactTarget: HUD.interactTarget, toast: (t) => HUD.toast(t, "info") });
   resize();
@@ -324,8 +415,7 @@ async function startGame() {
     const step = 1000 / cap;
     if (ts < due - 2) return;
     due = Math.max(due + step, ts - step); // 밀렸으면 따라잡지 않고 지금부터
-    if (G.touch) touchAimTick(); else updateMouseWorld();
-    const t0 = performance.now();
+    if (G.touch) touchAimTick(); else if (G.renderer?.mode === "3d") G.renderer.aimAt(G.mouse.x, G.mouse.y); else updateMouseWorld();    const t0 = performance.now();
     G.renderer.frame();
     const work = performance.now() - t0;
     if (Q.mode === "auto" && Q.level === 0 && !document.hidden) {
@@ -340,6 +430,38 @@ async function startGame() {
 function bindInput() {
   const cv = $("#view");
   const chat = $("#chat-input");
+  // ── 3D 숄더뷰: 마우스로 카메라 회전 + Pointer Lock
+  const is3D = () => G.renderer?.mode === "3d";
+  const lockable = () => is3D() && VIEW.mode === "shoulder" && !G.touch;
+  const relock = () => {
+    if (!lockable() || document.pointerLockElement === cv) return;
+    try { cv.requestPointerLock({ unadjustedMovement: true })?.catch?.(() => { try { cv.requestPointerLock(); } catch {} }); } catch {}
+  };
+  G.releasePointerLock = () => {
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
+    G.pointerLocked = false;
+  };
+  document.addEventListener("pointerlockchange", () => {
+    G.pointerLocked = document.pointerLockElement === cv;
+    document.body.classList.toggle("plock", G.pointerLocked);
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!G.pointerLocked) return;
+    G.renderer?.rotateCamera?.(e.movementX || 0, e.movementY || 0);
+  });
+  // 창을 열면 자동으로 풀기 (Esc는 브라우저가 알아서 푼다)
+  const unlockOnWindow = () => { if (G.pointerLocked && openWins().length) G.releasePointerLock(); };
+  addEventListener("pointerdown", (e) => {
+    if (!lockable() || G.pointerLocked || openWins().length) return;
+    // 캔버스(또는 게임 화면)를 누르면 Pointer Lock 시작
+    if (e.target === cv || e.target.closest?.("#view, #game")) relock();
+  }, true);
+  document.addEventListener("pointerlockerror", () => { G.pointerLocked = false; });
+  G.unlockOnWindow = unlockOnWindow;
+  // 창(가방·상점 등)이 열리면 자동으로 풀어 준다 (커서로 창을 조작해야 하므로)
+  try {
+    new MutationObserver(() => { if (openWins().length) unlockOnWindow(); }).observe($("#windows"), { childList: true });
+  } catch {}
   const toMouse = (e) => {
     const r = cv.getBoundingClientRect();
     G.mouse.x = ((e.clientX - r.left) / r.width) * cv.width;
@@ -386,7 +508,22 @@ function bindInput() {
     if (G.typing || e.target.tagName === "INPUT") return;
     if (e.code === "Enter" && performance.now() - (G.chatSentAt ?? -1e9) < 250) return; // 방금 보낸 Enter가 한 번 더 들어온 것 (맥 한글 입력)
     if (e.code === "Enter") { document.body.classList.add("chat-open"); $("#chat").classList.remove("collapsed-tmp"); chat.focus(); e.preventDefault(); return; }
-    if (e.code === "Escape") { const w = openWins(); if (w.length) closeWin(w[w.length - 1]); return; }
+    if (e.code === "Escape") {
+      if (G.pointerLocked) G.releasePointerLock();
+      const w = openWins(); if (w.length) closeWin(w[w.length - 1]); return;
+    }
+    if (e.code === "KeyV" && G.renderer?.toggleView && !G.capturingKey) {
+      // V: 숄더뷰 ↔ 탑다운. 키 설정에서 V 칸에 스킬을 실제로 장착한 경우에만 그 스킬이 우선
+      const vslot = slotForCode("KeyV");
+      if (vslot < 0 || !G.char?.skills?.[vslot]) {
+        const m = G.renderer.toggleView();
+        G.viewShoulder = m === "shoulder";
+        if (m === "topdown") G.releasePointerLock?.();
+        HUD.toast(m === "shoulder" ? "숄더뷰" : "탑다운 시점", "info");
+        e.preventDefault();
+        return;
+      }
+    }
     if ((e.code === "KeyY" || e.code === "KeyN") && document.querySelector("#vote .vb")) { send({ t: "vote", ok: e.code === "KeyY" }); return; }
     if ((e.code === "KeyY" || e.code === "KeyN") && document.querySelector(".invite")) { const b = [...document.querySelectorAll(".invite")].at(-1); b._answer?.(e.code === "KeyY"); return; }
     if (G.capturingKey) return; // 키 설정 창에서 새 키를 기다리는 중

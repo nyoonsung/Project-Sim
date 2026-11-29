@@ -291,6 +291,13 @@ export function moveDir() {
   if (!G.typing && (G.stick[0] || G.stick[1])) { mx += G.stick[0]; my += G.stick[1]; }
   const l = Math.hypot(mx, my);
   if (l > 1) { mx /= l; my /= l; }
+  // 3D 숄더뷰: 누른 방향을 '카메라가 보는 방향' 기준으로 돌린 뒤 같은 월드 벡터로 보낸다.
+  //  → 화면에서 앞으로 누르면 카메라 정면으로 간다. 2D 모드에서는 그대로(화면 기준).
+  if ((mx || my) && G.renderer?.mode === "3d" && G.viewShoulder) {
+    const y = G.renderer.camYaw ?? 0, c = Math.cos(y), s = Math.sin(y);
+    const wx = mx * c - my * s, wy = -mx * s - my * c;
+    mx = wx; my = wy;
+  }
   return [mx, my];
 }
 function isFrozen() {

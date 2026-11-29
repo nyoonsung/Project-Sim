@@ -5,6 +5,12 @@ import { BASIC_SPEED, CLASS_ASPD } from "/shared/constants.js";
 const basicGap = (sk) => +((sk.aspd * BASIC_SPEED) / (CLASS_ASPD[G.char?.cls] ?? 1)).toFixed(2);
 import { titleDesign } from "/shared/titles.js";
 import { Q, setMode, setLessOthers, preset } from "../quality.js";
+import { VIEW, saveView } from "../viewcfg.js";
+import { switchRenderMode as applyRenderMode } from "../main.js";
+// 3D/2D 그래픽 모드: 실제 렌더러 교체는 main.js가 담당한다 (실패하면 그쪽에서 2D로 되돌림)
+function setMode3dChoice(m) {
+  applyRenderMode(m).catch((e) => console.warn("그래픽 모드 전환 실패", e));
+}
 import { AU, unlockAudio, setSoundOn, setBgmOn, setSfxVol, setBgmVol } from "../audio.js";
 import { nowPlaying } from "../music.js";
 import { sfx } from "../feel.js";
@@ -887,6 +893,11 @@ export function openKeys() {
     h("div", { class: "flexrow" }, h("span", { class: "note", text: `지금 계정: ${G.name ?? G.char?.name ?? ""} · 계정은 여러 개 만들 수 있어요` }), h("button", { class: "btn small danger", onclick: () => G.ui.logout() }, "로그아웃 · 다른 계정으로")),
     globalThis.__LOCAL_NET ? null : passwordForm(),
     h("h4", { text: "그래픽" }),
+    h("div", { class: "note", text: "화면 그리는 방식을 고릅니다. 3D는 HD-2D 스타일 입체 화면, 2D는 가볍고 빠른 기존 화면이에요. 게임 판정·조작은 완전히 같아요." }),
+    h("div", { class: "seg" }, ...[["3d", "3D (HD-2D)"], ["2d", "2D (가벼움)"]].map(([m, n]) =>
+      h("button", { class: "btn small" + (Q.render === m ? " primary" : ""), onclick: () => { setMode3dChoice(m); } }, n))),
+    h("div", { class: "note", text: Q.render === "3d" ? "지금: 3D 모드 — 실패한 기기는 자동으로 2D로 시작해요." : "지금: 2D 모드 — 어떤 기기에서도 부드럽게 돌아가요." }),
+    ...(Q.render === "3d" ? view3dSettings() : []),
     h("div", { class: "seg" }, ...modes.map(([m, n]) => h("button", { class: "btn small" + (Q.mode === m ? " primary" : ""), onclick: () => { setMode(m); refreshWin("keys"); } }, n))),
     h("div", { class: "note", text: Q.mode === "auto" ? `자동: 지금 ${preset().name} (느려지면 알아서 낮추고, 넉넉하면 다시 올려요)` : "낮을수록 빛 번짐·입자·날씨 효과가 줄어 가벼워져요." }),
     h("label", { class: "chk" }, h("input", { type: "checkbox", checked: Q.lessOthers, onchange: (e) => setLessOthers(e.target.checked) }), " 다른 사람 스킬 이펙트 줄이기 (파티 사냥 때 렉 줄이기)"),
@@ -909,8 +920,36 @@ function volRow(label, value, set, preview) {
       oninput: (e) => { unlockAudio(); set(+e.target.value / 100); lab.textContent = e.target.value; },
       onchange: () => preview?.() }), lab);
 }
-function soundSettings() {
-  const np = nowPlaying();
+/** 3D 시점 설정: 시점·감도·상하 반전·시야각·조준 보정 (2D에는 적용되지 않음) */
+function view3dSettings() {
+  const apply = () => {
+    saveView();
+    const r = G.renderer;
+    if (r?.applyViewCfg) r.applyViewCfg();
+    if (r?.engine?.setFov) r.engine.setFov(VIEW.fov);
+    G.viewShoulder = VIEW.mode === "shoulder";
+    document.body.classList.toggle("shoulder3d", G.viewShoulder);
+    if (!G.viewShoulder) G.releasePointerLock?.();
+  };
+  const seg = (items, cur, onPick) => h("div", { class: "seg" }, ...items.map(([v, n]) =>
+    h("button", { class: "btn small" + (cur === v ? " primary" : ""), onclick: () => { onPick(v); apply(); refreshWin("keys"); } }, n)));
+  const slider = (label, min, max, step, value, onInput, fmt = (v) => v) => {
+    const lab = h("span", { class: "vol-v", text: fmt(value) });
+    return h("div", { class: "vol-row" }, h("span", { class: "vol-l", text: label }),
+      h("input", { type: "range", min, max, step, value, oninput: (e) => { onInput(+e.target.value); lab.textContent = fmt(+e.target.value); }, onchange: apply }), lab);
+  };
+  return [
+    h("h4", { text: "3D 시점" }),
+    h("div", { class: "note", text: "숄더뷰는 캐릭터 오른쪽 어깨 뒤에서 보는 시점이에요. V키로도 바로 바꿀 수 있어요." }),
+    seg([["shoulder", "숄더뷰"], ["topdown", "탑다운"]], VIEW.mode, (v) => { VIEW.mode = v; }),
+    slider("마우스 감도", 20, 300, 10, Math.round(VIEW.sens * 100), (v) => { VIEW.sens = v / 100; }, (v) => `${v}%`),
+    slider("시야각", 60, 70, 1, VIEW.fov, (v) => { VIEW.fov = v; }, (v) => `${v}°`),
+    h("label", { class: "chk" }, h("input", { type: "checkbox", checked: VIEW.invertY, onchange: (e) => { VIEW.invertY = e.target.checked; apply(); } }), " 상하 반전 (마우스를 위로 밀면 시점이 아래로)"),
+    h("label", { class: "chk" }, h("input", { type: "checkbox", checked: VIEW.aimAssist, onchange: (e) => { VIEW.aimAssist = e.target.checked; apply(); } }), " 부드러운 조준 보정 (끄면 조준점이 즉시 따라와요)"),
+    h("div", { class: "note", text: G.touch ? "오른쪽 빈 곳을 드래그해 카메라를 돌리고, 스킬 버튼을 누른 채 끌면 직접 조준해요." : "게임 화면을 눌러 마우스를 잠그면 움직여서 시점을 돌릴 수 있어요. Esc 또는 창을 열면 풀려요." }),
+  ];
+}
+function soundSettings() {  const np = nowPlaying();
   return [
     h("h4", { text: "소리" }),
     h("label", { class: "chk" }, h("input", { type: "checkbox", checked: AU.on, onchange: (e) => { unlockAudio(); setSoundOn(e.target.checked); G.ui.paintSound?.(); refreshWin("keys"); } }), " 소리 켜기 (전체)"),
