@@ -4,6 +4,7 @@
 import {
   Mesh, MeshStandardMaterial, PlaneGeometry, CanvasTexture, SRGBColorSpace, NearestFilter,
   Color, Sprite, SpriteMaterial, AdditiveBlending, Group, DoubleSide, MeshBasicMaterial,
+  CapsuleGeometry, SphereGeometry,
 } from "/vendor/three/three.module.js";
 import { G, dtLookFor, drawDT, dtReady, baked_, bakedFrame, ANIM_TIME } from "./app.js";
 import { MONSTERS, BOSSES } from "/shared/zones.js";
@@ -55,7 +56,18 @@ function texFor(key, draw) {
   tex.repeat.set(w / CW, h / CH);
   tex.offset.set(x0 / CW, 1 - (y0 + h) / CH);
   tex.needsUpdate = true;
-  e = { tex, aspect: w / h, cw: w, ch: h, topPad: y0 };
+  // 그림의 평균색 → 3D 몸통 색으로 쓴다 (뒤·옆에서 봐도 같은 색 덩어리가 보이게)
+  let avg = [0.55, 0.55, 0.6];
+  try {
+    const d = g.getImageData(x0, y0, w, h).data;
+    let r = 0, gg = 0, b2 = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 120) continue;
+      r += d[i]; gg += d[i + 1]; b2 += d[i + 2]; n++;
+    }
+    if (n) avg = [r / n / 255, gg / n / 255, b2 / n / 255];
+  } catch { /* 무시 */ }
+  e = { tex, aspect: w / h, cw: w, ch: h, topPad: y0, avg };
   texCache.set(key, e);
   order.push(key);
   while (order.length > CACHE_MAX) {
@@ -74,6 +86,11 @@ const GEO = new PlaneGeometry(1, 1);
 // 아래쪽 변이 원점에 오도록 이동 → 지면에 세우기 쉽게
 GEO.translate(0, 0.5, 0);
 const SHADOW_GEO = new PlaneGeometry(1, 1);
+// 높이 1, 지름 1인 캡슐 (아래 변이 원점) — 유닛 몸통
+const CAP_GEO = new CapsuleGeometry(0.5, 1, 3, 10);
+CAP_GEO.translate(0, 0.5, 0);
+// 머리: 몸통 위에 얹는 공 (뒤에서 볼 때 실루엣이 사람/짐승처럼 보이게)
+const HEAD_GEO = new SphereGeometry(0.5, 10, 8);
 
 /** 2D와 같은 규칙으로 이번 프레임의 자세 계산 */
 function poseOf(e, t) {
@@ -110,10 +127,11 @@ export class Units3D {
   clear() {
     for (const u of this.map.values()) {
       u.mesh.visible = false;
-      this.root.remove(u.mesh);
+      this.root.remove(u.group);
       this.root.remove(u.shadow);
       this.root.remove(u.glow);
       u.mesh.material.dispose();
+      u.bmat.dispose();
       u.shadow.material.dispose();
       u.glow.material.dispose();
     }
@@ -124,14 +142,26 @@ export class Units3D {
   entry(id) {
     let u = this.map.get(id);
     if (u) return u;
+    // 몬스터·캐릭터를 '종이 한 장'이 아니라 여러 겹으로 세운다.
+    //  → 정면은 또렷하게, 옆·뒤에서는 다른 겹이 보여 두께가 생긴다(뒤에서 봐도 납작하지 않음).
     const mat = new MeshStandardMaterial({
       transparent: true, alphaTest: 0.28, side: DoubleSide, roughness: 0.95, metalness: 0,
       depthWrite: true, color: new Color(0xffffff),
     });
+    const group = new Group();
+    group.frustumCulled = true;
     const mesh = new Mesh(GEO, mat);
-    mesh.frustumCulled = true;
     mesh.renderOrder = 3;
-    this.root.add(mesh);
+    group.add(mesh);
+    // 스프라이트 뒤에 실제 3D 몸통(캡슐)을 세운다 → 뒤·옆에서 봐도 납작하지 않고 볼륨이 보인다.
+    const bmat = new MeshStandardMaterial({ color: new Color(0.6, 0.6, 0.65), roughness: 0.9, metalness: 0, flatShading: true });
+    const body = new Mesh(CAP_GEO, bmat);
+    body.renderOrder = 2;
+    group.add(body);
+    const head = new Mesh(HEAD_GEO, bmat);
+    head.renderOrder = 2;
+    group.add(head);
+    this.root.add(group);
 
     const sm = new Mesh(SHADOW_GEO, new MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false, opacity: 0.8 }));
     sm.rotation.x = -Math.PI / 2;
@@ -142,7 +172,7 @@ export class Units3D {
     gl.renderOrder = 4;
     this.root.add(gl);
 
-    u = { mesh, mat, shadow: sm, glow: gl, key: "", lift: 0, w: 1, h: 1 };
+    u = { mesh, group, mat, body, head, bmat, shadow: sm, glow: gl, key: "", lift: 0, w: 1, h: 1, back: 0 };
     this.map.set(id, u);
     return u;
   }
@@ -151,12 +181,15 @@ export class Units3D {
     const u = this.map.get(id);
     if (!u) return;
     u.mesh.visible = false;
+    u.body.visible = false;
+    u.head.visible = false;
     u.shadow.visible = false;
     u.glow.visible = false;
   }
 
-  update(t, dt, camYaw) {
+  update(t, dt, camYaw, camera = null) {
     this.onScreen.length = 0;
+    const camPos = camera?.position ?? { x: 0, y: 0, z: 0 };
     const dbg = (this.dbg = { total: 0, dev: 0, gone: 0, noBake: 0, noLook: 0, noTex: 0, drawn: 0, mon: 0 });
     if (!dtReady()) {
       for (const id of this.map.keys()) this.hide(id);
@@ -233,15 +266,43 @@ export class Units3D {
       const w = texEntry.cw * sc, h = texEntry.ch * sc;
       u.mesh.scale.set(w, h, 1);
       u.shadow.scale.set(Math.max(0.6, (e.k === "b" ? 2.4 : 1.05)), Math.max(0.4, (e.k === "b" ? 1.5 : 0.62)), 1);
-      if (u.mat.map !== texEntry.tex) { u.mat.map = texEntry.tex; u.mat.needsUpdate = true; }
+      if (u.mat.map !== texEntry.tex) {
+        u.mat.map = texEntry.tex; u.mat.needsUpdate = true;
+        // 몸통 색도 그림 평균색으로
+        const a = texEntry.avg ?? [0.6, 0.6, 0.65];
+        u.bmat.color.setRGB(a[0], a[1], a[2]);
+      }
 
       const x = (e.rx ?? 0) / PX, z = (e.ry ?? 0) / PX;
       const dead = e.dead && e.k === "p";
       // 지오메트리 아래변이 원점이므로 발 위치는 곧 y=0 (+ 공중 높이)
       u.mesh.position.set(x, lift, z);
       u.mesh.rotation.y = camYaw;
+      // ── 뒤에서 볼 때: 2D 그림은 앞모습뿐이라 뒤통수를 보여 줄 수 없다.
+      //   그래서 '보는 방향'과 '캐릭터가 보는 방향'이 반대일수록 그림을 흐리고 3D 몸통을 앞세운다.
+      //   (앞에서 보면 지금까지처럼 그림 그대로, 뒤로 돌면 입체 몸통이 보인다)
+      const fwd = p.aim;                                   // 캐릭터가 보는 방향(월드)
+      const toCamX = (camPos.x - x), toCamZ = (camPos.z - z);
+      const len = Math.hypot(toCamX, toCamZ) || 1;
+      const dot = (Math.cos(fwd) * toCamX + Math.sin(fwd) * toCamZ) / len;
+      const targetBack = Math.max(0, Math.min(1, (-dot - 0.15) / 0.55));
+      u.back += (targetBack - u.back) * Math.min(1, dt * 8);   // 부드럽게
+      const back = u.back;
+      u.body.visible = u.mesh.visible;
+      u.body.position.set(x + Math.sin(camYaw) * 0.1, lift, z + Math.cos(camYaw) * 0.1);
+      u.body.rotation.y = camYaw;
+      // 뒤에서 볼수록 몸통을 키워 그림 대신 실루엣을 맡긴다
+      const bw = w * (0.46 + back * 0.3), bh = h * (0.5 + back * 0.24);
+      u.body.scale.set(bw, bh, bw * 0.72);
+      u.head.visible = u.mesh.visible;
+      u.head.position.set(x + Math.sin(camYaw) * 0.06, lift + h * 0.68, z + Math.cos(camYaw) * 0.06);
+      u.head.scale.setScalar(Math.max(0.14, w * (0.42 + back * 0.22)));
       if (dead) { u.mesh.rotation.z = -Math.PI / 2; u.mesh.position.y += 0.35; } else u.mesh.rotation.z = 0;
-      u.mat.opacity = dead ? 0.55 : 1;
+      // 뒤에서 볼수록 그림은 어둡게(그늘진 등)·살짝 비치게, 몸통은 또렷하게
+      u.mat.opacity = (dead ? 0.55 : 1) * (1 - back * 0.7);
+      u.mat.color.setScalar(1 - back * 0.45);
+      u.bmat.opacity = dead ? 0.55 : Math.min(1, 0.6 + back * 0.4);
+      u.bmat.transparent = u.bmat.opacity < 0.995;
       u.mat.emissive.setHex(p.hurt ? 0x662020 : 0x000000);
       u.mat.emissiveIntensity = p.hurt ? 1 : 0;
       u.shadow.position.set(x, 0.035, z);

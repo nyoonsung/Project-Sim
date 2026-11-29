@@ -6,6 +6,7 @@ import { VIEW_W, VIEW_H, TILE } from "/shared/constants.js";
 import { Engine3D } from "./engine.js";
 import { Map3D, blockedTile } from "./map3d.js";
 import { Units3D } from "./units.js";
+import { Props3D, drawnBy3D } from "./props.js";
 import { Fx3D } from "./fx3d.js";
 import { Overlay2D } from "./overlay2d.js";
 
@@ -30,6 +31,8 @@ export class Renderer3D {
     this.engine = new Engine3D(this.gl);
     this.map3d = new Map3D(this.engine.scene);
     this.units = new Units3D(this.engine.scene);
+    this.props = new Props3D(this.engine.scene);
+    this.drawnBy3D = drawnBy3D;
     this.fx3d = new Fx3D(this.engine.scene);
     this.overlay = new Overlay2D(this.ov);
     this.focusY = 0.5;
@@ -157,6 +160,7 @@ export class Renderer3D {
 
   onMap() {
     this.map3d.build(G);
+    this.props.build(G);
     this.units.clear();
     this.fx3d.reset();
     this.overlay.hideTitles();
@@ -292,6 +296,7 @@ export class Renderer3D {
 
     // ── 3D 그리기
     this.map3d.update(t, dt);
+    this.props.update(t, yaw);
     this.units.update(t, dt, yaw, this.engine.camera);
     this.fx3d.update(t, dt, this.engine.camera);
     this.engine.tickWeather(dt, cxw / TILE, cyw / TILE);
@@ -330,6 +335,7 @@ export class Renderer3D {
 
   dispose() {
     this.map3d.dispose();
+    this.props.dispose();
     this.units.clear();
     this.fx3d.dispose();
     this.engine.renderer.dispose();
