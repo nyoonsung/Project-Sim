@@ -50,14 +50,26 @@ for (const name of ["main", "gm"]) {
   });
   done.set("js/" + name + ".js", obf(r.outputFiles[0].text));
 }
-// 3D 청크: three.js 포함, 압축만 (난독화 제외 — three의 export 이름을 유지해야 함)
+// 3D: 공개 라이브러리 three.js는 따로 한 파일로 압축만(난독화하면 크고 느려지기만 함, MIT 라이선스 주석 유지),
+//     우리가 만든 3D 렌더러 코드는 본 게임 코드처럼 묶고 난독화한다 (three는 외부 파일로 참조).
+//     2D 사용자는 둘 다 받지 않는다 (3D를 켤 때만 지연 로딩).
 {
+  const three = await build({
+    entryPoints: [join(root, "public", "vendor", "three", "three.module.js")], bundle: true, format: "esm", target: "es2022", minify: true,
+    write: false, legalComments: "eof", sourcemap: false, charset: "utf8", logLevel: "error",
+  });
+  done.set("vendor/three/three.min.js", three.outputFiles[0].text);
   const r = await build({
     entryPoints: [join(out, "js", "render3d", "index.js")], bundle: true, format: "esm", target: "es2022", minify: true,
-    write: false, legalComments: "eof", sourcemap: false, charset: "utf8", logLevel: "error", plugins: resolvePlugins,
+    write: false, legalComments: "none", sourcemap: false, charset: "utf8", logLevel: "error",
+    plugins: [{ name: "three-external", setup(b) {
+      b.onResolve({ filter: /^\/vendor\/three\// }, () => ({ path: "/vendor/three/three.min.js", external: true }));
+    } }, ...resolvePlugins],
   });
-  done.set("js/render3d/index.js", r.outputFiles[0].text);
+  done.set("js/render3d/index.js", obf(r.outputFiles[0].text));
 }
+// 원본 three 소스(압축 전 2MB)는 배포본에서 뺀다 — 위에서 만든 three.min.js만 쓴다
+for (const f of ["three.module.js", "three.core.js"]) rmSync(join(out, "vendor", "three", f), { force: true });
 rmSync(join(out, "js"), { recursive: true, force: true });
 rmSync(join(out, "shared"), { recursive: true, force: true });
 for (const [rel, code] of done) {

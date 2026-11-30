@@ -50,7 +50,7 @@ export class Renderer3D {
     this._frame = 0;
     this.cssSize = { w: 0, h: 0 };
     // 컨텍스트 손실: 복구 불가로 표시하고 2D로 되돌릴 수 있게 알림
-    this.gl.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; this.onLost?.(); });
+    this.gl.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (this.disposed) return; this.lost = true; this.onLost?.(); });
     this.engine.resize(VW, VH, 1);
     // 시점 설정 반영 (V키 토글·설정 창과 공유)
     this.applyViewCfg();
@@ -338,11 +338,18 @@ export class Renderer3D {
   }
 
   dispose() {
-    this.map3d.dispose();
-    this.props.dispose();
-    this.ground.dispose();
-    this.units.clear();
-    this.fx3d.dispose();
-    this.engine.renderer.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    try { this.map3d.dispose(); } catch {}
+    try { this.props.dispose(); } catch {}
+    try { this.units.clear(); } catch {}
+    try { this.fx3d.dispose(); } catch {}
+    try { this.ground.dispose(); } catch {}
+    try { this.overlay.hideTitles(); } catch {}
+    // WebGL 컨텍스트를 확실히 돌려준다 (브라우저는 동시 컨텍스트 수에 한도가 있어, 안 돌려주면 전환을 반복할 때 오래된 화면이 꺼짐)
+    try { this.engine.renderer.dispose(); this.engine.renderer.forceContextLoss(); } catch {}
+    this.gl.remove();
+    this.ov.remove();
   }
+
 }

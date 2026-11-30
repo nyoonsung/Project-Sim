@@ -282,8 +282,10 @@ function provideAppTo3D() {
 let r3d = null, loading3d = null;
 /** 2D 렌더러로 되돌린다 (실행 중 실패·사용자 선택 공용) */
 function use2D() {
-  document.getElementById("view3d")?.remove();
-  document.body.classList.remove("mode3d");
+  for (const el of document.querySelectorAll("#view3d, #view2d")) el.remove();
+  document.body.classList.remove("mode3d", "shoulder3d", "plock");
+  G.viewShoulder = false;
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
   const cv = $("#view");
   cv.style.background = ""; cv.style.zIndex = ""; cv.style.imageRendering = "pixelated";
   const old = G.renderer;
@@ -295,6 +297,8 @@ function use2D() {
 /** 3D 렌더러를 지연 로딩해 붙인다. 실패하면 2D로 폴백하고 이 기기에 기록한다. */
 async function use3D() {
   if (Q.render === "2d" || render3dFailed() || !canWebGL()) return use2D();
+  // 이미 3D로 돌고 있으면 새로 만들지 않는다 (같은 버튼을 다시 눌러도 WebGL 컨텍스트가 쌓이지 않게)
+  if (G.renderer && G.renderer === r3d && !r3d.disposed && !r3d.lost) return r3d;
   try {
     loading3d ??= (async () => {
       provideAppTo3D();
@@ -337,6 +341,7 @@ async function createRenderer() {
 /** 설정 화면에서 그래픽 모드 전환 */
 export async function switchRenderMode(m) {
   if (swapping) return;
+  if (m === Q.render && (m === "2d" ? !(G.renderer === r3d) : G.renderer === r3d && !r3d?.disposed)) return; // 이미 그 모드
   setRenderMode(m);
   if (m === "2d") { swap2D(); HUD.toast("2D(가벼움) 모드로 바꿨어요.", "info"); return; }
   try { localStorage.removeItem("abyss.gfx3dFail"); } catch {}

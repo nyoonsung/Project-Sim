@@ -86,8 +86,14 @@ export class GroundLayer {
 
   /** 그리기가 끝나면 텍스처를 GPU로 올린다 (변경된 층만) */
   end() {
-    if (this.baseDirty) this.baseTex.needsUpdate = true;
-    if (this.glowDirty) this.glowTex.needsUpdate = true;
+    // 그린 층은 올리고, 직전 프레임엔 그렸는데 이번엔 비었으면 "지운 화면"도 한 번 올려야 한다
+    // (안 그러면 연출이 끝난 뒤에도 마지막 그림이 바닥에 남아 보임)
+    if (this.baseDirty || this.basePrev) this.baseTex.needsUpdate = true;
+    if (this.glowDirty || this.glowPrev) this.glowTex.needsUpdate = true;
+    this.baseMesh.visible = this.baseDirty;
+    this.glowMesh.visible = this.glowDirty;
+    this.basePrev = this.baseDirty;
+    this.glowPrev = this.glowDirty;
   }
 
   clear() {
@@ -100,6 +106,7 @@ export class GroundLayer {
   }
 
   dispose() {
+    this.root.parent?.remove(this.root);
     this.baseTex.dispose();
     this.glowTex.dispose();
     this.baseMesh.material.dispose();
