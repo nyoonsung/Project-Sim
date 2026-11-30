@@ -1245,7 +1245,7 @@ export class Renderer {
       floaters[write++] = f;
       const x = Math.round(f.x - cx), y = Math.round(f.y - cy - age * 26);
       ctx.globalAlpha = Math.min(1, (1.1 - age) * 3);
-      if (x < -48 || y < -48 || x > VW + 48 || y > VH + 48) continue;
+      if (x < -48 || y < -48 || x > VW + 48 || y > VH + 48) { ctx.globalAlpha = 1; continue; }
       const style = FLOATER_STYLE[f.kind] ?? ["#fff", "12px Galmuri11"];
       const crit = f.kind === "crit";
       const pop = age < 0.12 ? 1 + (1 - age / 0.12) * (crit ? 0.9 : 0.5) : 1;

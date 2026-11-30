@@ -13,6 +13,7 @@ if (isTouchDevice()) document.body.classList.add("touch");
 import { Net } from "./net.js";
 import { watchUpdates, onTown, autoReconnect, latestVersion, reloadNow } from "./update.js";
 import { VERSION } from "./version.js";
+import { createFramePacer } from "./frame-pacer.js";
 import { Renderer } from "./render/world.js";
 import { $, h, closeAll, openWins, toggleWin, refreshWin, isOpen, closeWin } from "./ui/dom.js";
 import * as HUD from "./ui/hud.js";
@@ -319,20 +320,27 @@ async function startGame() {
   setInterval(() => { HUD.drawMinimap(); HUD.updateParty(); HUD.updateInteract(); }, 200);
   // 프레임 제한: 120·144Hz 화면에서도 60프레임으로 (같은 화면을 두 배로 그려 휴대폰이 뜨거워지고 느려지던 문제)
   //  그래도 버거우면(그래픽 자동·최저인데도 한 프레임 그리는 데 오래 걸림) 30프레임으로 고정 → 들쭉날쭉한 끊김 대신 고른 화면
-  let due = 0, cap = 60, slow = 0, fast = 0;
+  let cap = 60, slow = 0, fast = 0;
+  let nextRenderAt = null;
+  const framePacer = createFramePacer();
   const loop = (ts = performance.now()) => {
     requestAnimationFrame(loop);
-    const step = 1000 / cap;
-    if (ts < due - 2) return;
-    due = Math.max(due + step, ts - step); // 밀렸으면 따라잡지 않고 지금부터
+    if (!framePacer.shouldRender(ts, cap)) return;
     if (G.touch) touchAimTick(); else updateMouseWorld();
     const t0 = performance.now();
     G.renderer.frame();
     const work = performance.now() - t0;
+    const previousCap = cap;
     if (Q.mode === "auto" && Q.level === 0 && !document.hidden) {
-      if (cap === 60) { slow = work > 22 ? slow + 1 : Math.max(0, slow - 2); if (slow > 90) { cap = 30; slow = 0; fast = 0; } }
-      else { fast = work < 11 ? fast + 1 : 0; if (fast > 240) { cap = 60; fast = 0; } }
+      if (cap === 60) {
+        slow = work > 22 ? slow + 1 : Math.max(0, slow - 2);
+        if (slow > 90) { cap = 30; slow = 0; fast = 0; }
+      } else {
+        fast = work < 11 ? fast + 1 : 0;
+        if (fast > 240) { cap = 60; fast = 0; }
+      }
     } else if (cap !== 60) cap = 60;
+    if (cap !== previousCap) framePacer.reset();
     G.fpsCap = cap;
   };
   requestAnimationFrame(loop);

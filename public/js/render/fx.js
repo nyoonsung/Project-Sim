@@ -210,6 +210,8 @@ export class FxLayer {
       e.frame = createFrame(w, h);
       e.img = new ImageData(w, h);
       e.cv = new OffscreenCanvas(w, h);
+      e.ctx = e.cv.getContext("2d");
+      e.R = reachOf(inst);
       e.ox = mod.meta.origin[0]; e.oy = mod.meta.origin[1];
       e.wx = x; e.wy = y;
       inst.options.x = e.ox; inst.options.y = e.oy;
@@ -304,10 +306,17 @@ export class FxLayer {
       }
     }
     for (const e of this.scaled) {
-      clearFrame(e.frame);
+      // 확대 이펙트도 실제 픽셀이 나올 수 있는 범위만 초기화·합성한다.
+      // 메타데이터 원점을 기준으로 한 반경이므로 회전·팔레트가 달라도 안전한 경계다.
+      const r = e.R ?? (e.R = reachOf(e.inst));
+      const ox = e.inst.options.x, oy = e.inst.options.y;
+      const x0 = Math.max(0, Math.floor(ox - r)), y0 = Math.max(0, Math.floor(oy - r));
+      const x1 = Math.min(e.frame.w, Math.ceil(ox + r)), y1 = Math.min(e.frame.h, Math.ceil(oy + r));
+      if (x1 <= x0 || y1 <= y0) continue;
+      clearRect(e.frame, x0, y0, x1, y1);
       e.inst.draw(e.frame);
-      composite(e.frame, e.img.data, null);
-      e.cv.getContext("2d").putImageData(e.img, 0, 0);
+      compositeRect(e.frame, e.img.data, x0, y0, x1, y1);
+      e.ctx.putImageData(e.img, 0, 0, x0, y0, x1 - x0, y1 - y0);
       const s = e.s;
       ctx.drawImage(e.cv, Math.round(e.wx - camX - e.ox * s), Math.round(e.wy - camY - e.oy * s), e.cv.width * s, e.cv.height * s);
     }
