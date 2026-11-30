@@ -143,6 +143,8 @@ export function drawDT(ctx, e, L, x, y, st) {
   if (w && behind) drawWeapon(ctx, w, st);
   if (L.acc) for (const [k, c] of L.acc) if (BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y, flip, t, seed);
   if (uniqueArmor) drawUniqueArmorBack(ctx, uniqueArmor, x, y, flip, t, seed);
+  const auraGear = uniqueTrinket ?? uniqueArmor ?? uniqueHelmet ?? uniqueOffhand ?? gear[0];
+  if (auraGear) drawUniqueAura(ctx, auraGear, x, y, t, seed);
   if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip, L.shskin, t); // 보스 고유 문양까지 방패 표면에 표시
   drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { tint: L.tint, white: hurt, scale: L.scale, flip });
   if (st.glow) { ctx.globalAlpha = st.glow; drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { white: true, scale: L.scale, flip }); ctx.globalAlpha = 1; }
@@ -420,6 +422,56 @@ function drawBossEmblem(ctx, x, y, item, scale=1, t=0) {
   else if(fam==="toxin"){poly([[-8,-8],[-2,-10],[2,-6],[8,-8],[10,0],[4,8],[0,10],[-6,6],[-10,0]],dk);poly([[-6,-6],[-2,-7],[2,-3],[6,-5],[7,0],[3,6],[0,8],[-4,4],[-7,0]],c);px(-2,-4,4,7,hi);px(-1,-3,2,4,"#ffffff");}
   else {poly([[-8,-7],[0,-11],[8,-7],[10,2],[0,10],[-10,2]],dk);poly([[-6,-5],[0,-8],[6,-5],[8,2],[0,7],[-8,2]],c);ln([[-5,2],[0,-5],[5,2]],hi,2);px(-1,-2,2,4,"#ffffff");}
   if(t){ctx.globalAlpha=.55+.25*Math.sin(t*3);px(8,-9,2,2,hi);}
+  ctx.restore();
+}
+
+/** 유니크 테마 오라: 4~5개의 작은 픽셀 입자만 사용해 프레임 부담을 낮춘다. */
+function drawUniqueAura(ctx, item, x, y, t, seed) {
+  const kind = item.aura ?? "aura", col = item.col, hi = item.hi;
+  const px = (X, Y, w, h, c, alpha = 1) => {
+    ctx.globalAlpha = alpha; ctx.fillStyle = c;
+    ctx.fillRect(Math.round(X), Math.round(Y), w, h);
+  };
+  ctx.save();
+  if (kind === "embers") {
+    ctx.globalAlpha = 0.22; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.ellipse(x, y - 2, 13, 4, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 5; i++) {
+      const k = (t * 0.75 + i / 5 + seed) % 1;
+      px(x + Math.sin(i * 2.3 + t * 2) * 10, y - 5 - k * 30, 2, 2, i % 2 ? hi : col, 1 - k);
+    }
+  } else if (kind === "wind") {
+    ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.45;
+    for (let i = 0; i < 3; i++) {
+      const a = t * 1.4 + i * 2.1 + seed;
+      ctx.beginPath(); ctx.ellipse(x, y - 20, 13 + i * 2, 5 + i, a * 0.2, a, a + Math.PI * 1.15); ctx.stroke();
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = t * 1.8 + i * Math.PI / 2 + seed;
+      px(x + Math.cos(a) * 15, y - 23 + Math.sin(a) * 8, 2, 2, hi, 0.8);
+    }
+  } else if (kind === "runes") {
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.9 + i * Math.PI / 2 + seed, ox = Math.cos(a) * 15, oy = -25 + Math.sin(a) * 8;
+      ctx.globalAlpha = 0.58; ctx.strokeStyle = col; ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(x + ox - 2) + 0.5, Math.round(y + oy - 2) + 0.5, 4, 4);
+      px(x + ox - 1, y + oy - 1, 2, 2, hi, 0.9);
+    }
+  } else if (kind === "shadow") {
+    ctx.globalAlpha = 0.34; ctx.fillStyle = item.dark;
+    ctx.beginPath(); ctx.ellipse(x, y - 1, 17, 5, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.7 + i * Math.PI / 2 + seed;
+      px(x + Math.cos(a) * 12, y - 7 - (i % 2) * 8, 3, 3, col, 0.55);
+    }
+  } else {
+    ctx.globalAlpha = 0.2 + Math.sin(t * 2 + seed) * 0.04; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.ellipse(x, y - 2, 15 + Math.sin(t * 2) * 1.5, 4, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.8 + i * Math.PI / 2 + seed;
+      px(x + Math.cos(a) * 12, y - 13 + Math.sin(a) * 7, 2, 2, hi, 0.7);
+    }
+  }
   ctx.restore();
 }
 
