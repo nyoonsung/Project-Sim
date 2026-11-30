@@ -51,18 +51,6 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
   room.units.set(999, { id: 999, type: "b", x: 30000, y: 30000, hp: 100, maxHp: 100, facing: 0, dead: false, status: new Set() });
   room.flush();
   assert.ok(room.flushBuckets.size > 0, "crowded room builds a spatial interest index");
-  // 상태가 변하지 않으면 스냅샷 문자열을 재사용하고, 위치가 바뀌면 즉시 갱신한다.
-  const cachedPlayer = room.players.get(1);
-  const cachedWire = cachedPlayer._flushWire;
-  assert.equal(typeof cachedWire, "string", "first flush creates a cached wire snapshot");
-  room.tickN++;
-  room.flush();
-  assert.equal(cachedPlayer._flushWire, cachedWire, "unchanged player state reuses its wire snapshot");
-  cachedPlayer.x += 1;
-  room.tickN++;
-  room.flush();
-  assert.notEqual(cachedPlayer._flushWire, cachedWire, "position changes invalidate the cached wire snapshot");
-
   for (const [id, p] of room.players) {
     const msg = captures.get(id - 1);
     assert.ok(msg, "every fixture player receives a state message");
@@ -79,6 +67,19 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
     const got = msg.e.map(e => e[0]);
     assert.deepEqual(new Set(got), new Set(expected), "spatial flush preserves the original visibility/throttle rules");
   }
+
+  // 상태가 변하지 않으면 스냅샷 문자열을 재사용하고, 위치가 바뀌면 즉시 갱신한다.
+  const cachedPlayer = room.players.get(1);
+  const cachedWire = cachedPlayer._flushWire;
+  assert.equal(typeof cachedWire, "string", "first flush creates a cached wire snapshot");
+  room.tickN++;
+  room.flush();
+  assert.equal(cachedPlayer._flushWire, cachedWire, "unchanged player state reuses its wire snapshot");
+  cachedPlayer.x += 1;
+  room.tickN++;
+  room.flush();
+  assert.notEqual(cachedPlayer._flushWire, cachedWire, "position changes invalidate the cached wire snapshot");
+
 }
 
 
