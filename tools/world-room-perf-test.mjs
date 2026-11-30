@@ -8,7 +8,7 @@ world.loop = null;
 let idleTicks = 0, idleFlushes = 0, activeTicks = 0, activeFlushes = 0;
 const now = Date.now();
 const idleRoom = {
-  id: "idle-test", kind: "dungeon", createdAt: now, players: new Map(), events: [{ e: "stale" },
+  id: "idle-test", kind: "dungeon", createdAt: now, players: new Map(), events: [{ e: "stale" }],
   tick() { idleTicks++; }, flush() { idleFlushes++; },
 };
 const activeRoom = {
@@ -37,7 +37,7 @@ const room = {
 };
 let a = 0, b = 0, outside = 0;
 const sender = { userId: "sender", name: "Sender", mutedUntil: 0, chatTimes: [], unit: { room } };
-const peer = { userId: "peer", unit: { room }, send() { b++; } };
+const peer = { userId: "peer", session: { send() { b++; } } };
 const senderUnit = { session: { send() { a++; } } };
 room.players.set(1, senderUnit);
 room.players.set(2, peer);
