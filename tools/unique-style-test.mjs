@@ -39,6 +39,12 @@ const skin = uniqueSkin(bosses.map((item) => item.id));
 assert.equal(skin.gear.length, 66, "모든 유니크 장착 외형을 만들어야 합니다.");
 for (const item of skin.gear) assert.ok(item.slot && item.art && item.col && item.hi && item.dark, item.id + " 외형 누락");
 for (const slot of ["weapon", "offhand", "helmet", "armor", "trinket"]) assert.ok(bosses.some((item) => item.slot === slot));
+const zodiacVisuals = CONSTELLATIONS.map((sign) => {
+  const item = UNIQUES["ab_" + sign.key];
+  if (!item?.head || !item?.back || !item?.aura) throw new Error(sign.name + " 성좌 외형 설정이 누락되었습니다.");
+  return [item.head, item.back, item.aura].join("|");
+});
+assert.equal(new Set(zodiacVisuals).size, CONSTELLATIONS.length, "13개 성좌는 서로 구분되는 장착 외형 조합을 가져야 합니다.");
 for (const sign of CONSTELLATIONS) {
   const item = UNIQUES["ab_" + sign.key];
   const bossName = sign.id === 13 ? "오피우코스" : sign.star;

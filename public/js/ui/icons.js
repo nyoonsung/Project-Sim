@@ -157,6 +157,14 @@ export function materialAccent(it) {
 
 function artFamily(art) {
   const a = String(art ?? "").toLowerCase();
+  const zodiac = {
+    "ram-horn":"z-aries", "bull-cuirass":"z-taurus", "twin-stars":"z-gemini",
+    "crab-shell":"z-cancer", "lion-crown":"z-leo", "wheat-star":"z-virgo",
+    "balance-scales":"z-libra", "scorpion-sting":"z-scorpio", "hunter-star":"z-sagittarius",
+    "sea-goat":"z-capricorn", "life-vial":"z-aquarius", "twin-fish":"z-pisces",
+    "serpent-star":"z-ophiuchus"
+  };
+  if (zodiac[a]) return zodiac[a];
   if (/frost|glacier|snow|ice/.test(a)) return "frost";
   if (/storm|thunder|lightning|spire-bolt/.test(a)) return "storm";
   if (/prism|glass|mirror|crystal/.test(a)) return "crystal";
@@ -183,7 +191,60 @@ function drawBossGlyph(g, art, col, hi, dark, scale = 1) {
   const diamond = (x, y, rx, ry, c) => poly([[x,y-ry],[x+rx,y],[x,y+ry],[x-rx,y]],c);
   g.save(); g.translate(16, 16); g.scale(scale, scale);
   g.globalAlpha = 0.96;
-  if (fam === "frost") {
+  if (fam === "z-aries") {
+    g.strokeStyle=dark;g.lineWidth=4;g.beginPath();g.moveTo(-2,1);g.bezierCurveTo(-14,-13,-14,7,-4,5);g.stroke();
+    g.beginPath();g.moveTo(2,1);g.bezierCurveTo(14,-13,14,7,4,5);g.stroke();
+    g.strokeStyle=col;g.lineWidth=2;g.beginPath();g.moveTo(-2,0);g.bezierCurveTo(-10,-9,-10,3,-4,3);g.stroke();
+    g.beginPath();g.moveTo(2,0);g.bezierCurveTo(10,-9,10,3,4,3);g.stroke();diamond(0,4,3,4,hi);
+  } else if (fam === "z-taurus") {
+    poly([[-7,-2],[-13,-9],[-12,-13],[-7,-10],[-4,-4],[4,-4],[7,-10],[12,-13],[13,-9],[7,-2],[6,7],[0,11],[-6,7]],dark);
+    poly([[-5,-2],[-10,-8],[-8,-9],[-4,-3],[4,-3],[8,-9],[10,-8],[5,-2],[4,6],[0,8],[-4,6]],col);
+    p(-4,1,2,2,hi);p(3,1,2,2,hi);ln([[-3,7],[0,9],[3,7]],hi,1);
+  } else if (fam === "z-gemini") {
+    for(const x of [-6,6]){p(x-2,-8,4,16,dark);p(x-1,-7,2,13,col);diamond(x,-9,3,3,hi);p(x-1,-1,2,2,"#ffffff");}
+    ln([[-3,-2],[3,-2]],hi,2);ln([[-3,5],[3,5]],hi,2);
+  } else if (fam === "z-cancer") {
+    g.fillStyle=dark;g.beginPath();g.ellipse(0,1,7,8,0,0,Math.PI*2);g.fill();
+    g.fillStyle=col;g.beginPath();g.ellipse(0,1,5,6,0,0,Math.PI*2);g.fill();
+    for(const side of [-1,1]){ln([[side*5,-4],[side*11,-10],[side*13,-7]],dark,3);ln([[side*5,4],[side*11,9],[side*13,6]],col,2);ln([[side*7,0],[side*12,0]],hi,2);}
+    diamond(0,0,3,4,hi);
+  } else if (fam === "z-leo") {
+    for(let i=0;i<12;i++){const a=i*Math.PI/6;ln([[Math.cos(a)*6,Math.sin(a)*6],[Math.cos(a)*12,Math.sin(a)*12]],i%2?col:dark,3);}
+    g.fillStyle=col;g.beginPath();g.arc(0,0,7,0,Math.PI*2);g.fill();
+    p(-4,-2,2,2,hi);p(3,-2,2,2,hi);ln([[-3,3],[0,5],[3,3]],dark,1);diamond(0,-1,2,3,hi);
+  } else if (fam === "z-virgo") {
+    ln([[0,11],[0,-8]],dark,3);ln([[0,10],[0,-7]],hi,1.5);
+    for(let i=0;i<5;i++){const y=5-i*3;ln([[0,y],[-6,y-4]],col,2);ln([[0,y-1],[6,y-5]],hi,2);}
+    for(let i=0;i<3;i++)diamond(0,-10+i*2,2,3,i===1?"#ffffff":hi);
+  } else if (fam === "z-libra") {
+    ln([[0,-9],[0,9]],dark,3);ln([[-10,-5],[10,-5]],hi,2);diamond(0,-10,3,3,col);
+    for(const x of [-8,8]){ln([[x,-5],[x-3,3],[x+3,3],[x,-5]],col,1.5);ln([[x-4,4],[x+4,4]],hi,2);}
+    p(-2,8,4,2,dark);p(-5,10,10,2,hi);
+  } else if (fam === "z-scorpio") {
+    ln([[-8,5],[-5,-2],[0,1],[5,-3],[6,-9],[11,-11]],dark,4);ln([[-8,5],[-5,-2],[0,1],[5,-3],[6,-9],[11,-11]],col,2);
+    poly([[9,-13],[14,-12],[12,-7]],hi);for(const x of [-8,8]){ln([[x,5],[x*1.25,9]],dark,2);p(x-2,3,4,2,col);}
+    diamond(-8,5,3,3,hi);
+  } else if (fam === "z-sagittarius") {
+    g.strokeStyle=dark;g.lineWidth=3;g.beginPath();g.arc(-3,0,11,-1.25,1.25);g.stroke();
+    g.strokeStyle=col;g.lineWidth=1.5;g.beginPath();g.arc(-3,0,10,-1.2,1.2);g.stroke();
+    ln([[-2,-10],[11,10]],hi,2);poly([[11,10],[5,7],[9,4]],"#ffffff");ln([[-6,-6],[-2,-10]],dark,2);ln([[-6,6],[-2,10]],dark,2);
+  } else if (fam === "z-capricorn") {
+    poly([[-9,7],[-11,0],[-6,-4],[0,-2],[3,-8],[8,-11],[11,-8],[6,-4],[4,4],[10,8],[5,12],[0,8],[-4,10]],dark);
+    poly([[-7,6],[-8,1],[-4,-2],[1,0],[4,-6],[8,-8],[7,-5],[2,2],[3,5],[7,8],[4,9],[0,6],[-3,8]],col);
+    ln([[4,-6],[11,-13]],hi,2);diamond(-5,2,2,3,hi);
+  } else if (fam === "z-aquarius") {
+    poly([[-7,-9],[7,-9],[5,3],[0,8],[-5,3]],dark);poly([[-5,-7],[5,-7],[4,2],[0,6],[-4,2]],col);
+    ln([[-4,-4],[4,-4]],hi,1);ln([[-7,8],[-3,11],[1,8],[5,11],[9,8]],hi,2);
+    ln([[-8,12],[-4,14],[0,12],[4,14],[8,12]],col,1.5);diamond(0,-3,2,3,"#ffffff");
+  } else if (fam === "z-pisces") {
+    for(const side of [-1,1]){g.strokeStyle=dark;g.lineWidth=4;g.beginPath();g.arc(side*4,0,6,side===-1?-.9:Math.PI-.9,side===-1?Math.PI+.9:Math.PI*2+.9);g.stroke();
+      g.strokeStyle=col;g.lineWidth=2;g.beginPath();g.arc(side*4,0,5,side===-1?-.9:Math.PI-.9,side===-1?Math.PI+.9:Math.PI*2+.9);g.stroke();}
+    ln([[-1,-1],[1,1]],hi,2);diamond(-7,0,2,3,hi);diamond(7,0,2,3,hi);
+  } else if (fam === "z-ophiuchus") {
+    g.strokeStyle=dark;g.lineWidth=5;g.beginPath();g.moveTo(-7,9);g.bezierCurveTo(-13,1,8,4,3,-5);g.bezierCurveTo(0,-11,9,-12,11,-7);g.stroke();
+    g.strokeStyle=col;g.lineWidth=2.5;g.beginPath();g.moveTo(-7,9);g.bezierCurveTo(-13,1,8,4,3,-5);g.bezierCurveTo(0,-11,9,-12,11,-7);g.stroke();
+    ln([[0,10],[0,-12]],hi,2);poly([[8,-11],[14,-13],[12,-7]],hi);p(10,-10,2,2,"#ffffff");
+  } else if (fam === "frost") {
     poly([[0,-13],[3,-5],[10,-9],[6,-2],[13,0],[6,2],[10,9],[3,5],[0,13],[-3,5],[-10,9],[-6,2],[-13,0],[-6,-2],[-10,-9],[-3,-5]],dark);
     poly([[0,-10],[2,-3],[8,-6],[4,-1],[10,0],[4,1],[8,6],[2,3],[0,10],[-2,3],[-8,6],[-4,1],[-10,0],[-4,-1],[-8,-6],[-2,-3]],col);
     ln([[-1,-8],[0,8]],hi,2);ln([[-8,-1],[8,1]],hi,2);diamond(0,0,2,4,"#ffffff");

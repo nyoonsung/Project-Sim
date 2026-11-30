@@ -123,7 +123,7 @@ export function itemTip(it, compare) {
     const boss = BOSSES[ud.id]?.name ?? ud.id;
     els.push(h("div", { class: "tt-unique", text: `★ ${boss}의 유니크 · 보스 서명: ${flavorName(ud)}` }));
     const ue = UNIQUE_EFFECTS[uniqueEffectOf(ud.id)];
-    if (ue) els.push(h("div", { class: "tt-unique", text: `◆ 유니크 능력 · ${ue.name}: ${ue.desc}` }));
+    if (ue) els.push(h("div", { class: "tt-unique-effect", text: `${ue.name} · ${ue.desc}` }));
     if (it.uDepth) els.push(h("div", { class: "tt-sub", text: `획득 깊이 ${it.uDepth} / ${UNIQUE_DEPTH_MAX} (깊을수록 강함) · 장착 시 외형 변화` }));
   }
   const broken = it.dur != null && it.dur <= 0;

@@ -192,10 +192,27 @@ const ART = {
   ab_ophiuchus:"serpent-star",
 };
 
+// 성좌 유니크 13종은 색뿐 아니라 머리 장식·등 장식·오라 실루엣도 서로 다르게 구성한다.
+const ZODIAC_VISUALS = {
+  ab_aries:      { head: "horns",  back: "cape",  aura: "embers" },
+  ab_taurus:     { head: "horns",  back: "gear",  aura: "aura" },
+  ab_gemini:     { head: "halo",   back: "wings", aura: "runes" },
+  ab_cancer:     { head: "thorns", back: "cape",  aura: "aura" },
+  ab_leo:        { head: "crown",  back: "wings", aura: "embers" },
+  ab_virgo:      { head: "halo",   back: "cape",  aura: "aura" },
+  ab_libra:      { head: "halo",   back: "gear",  aura: "runes" },
+  ab_scorpio:    { head: "horns",  back: "wings", aura: "shadow" },
+  ab_sagittarius:{ head: "plume",  back: "wings", aura: "wind" },
+  ab_capricorn:  { head: "horns",  back: "cape",  aura: "wind" },
+  ab_aquarius:   { head: "halo",   back: "cape",  aura: "runes" },
+  ab_pisces:     { head: "plume",  back: "wings", aura: "aura" },
+  ab_ophiuchus:  { head: "horns",  back: "wings", aura: "runes" },
+};
+
 /** 유니크 정의: 보스의 이름·색·상징 문양을 아이콘과 장착 외형이 함께 사용한다. */
 export const UNIQUES = Object.fromEntries(LIST.map(([id, name, slot, th, col, flavor]) => {
-  const t = TH[th];
-  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: t[3], back: t[4], aura: t[5], flavor: flavor ?? t[6], art: ART[id] ?? (th + "-" + slot) }];
+  const t = TH[th], v = ZODIAC_VISUALS[id] ?? {};
+  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: v.head ?? t[3], back: v.back ?? t[4], aura: v.aura ?? t[5], flavor: flavor ?? t[6], art: ART[id] ?? (th + "-" + slot) }];
 }));
 
 /** 서명 능력치: 깊이에 따라 커진다 */
