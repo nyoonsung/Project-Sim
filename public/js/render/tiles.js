@@ -53,9 +53,27 @@ export class TileMap {
     // 베르단 섬 마을: 서늘한 청록빛 풀과 회청색 돌길
     // 아스트라엘: 은빛 보랏빛 밤의 섬
     this.tint = map.island === "verdan" ? { m: "#b8dcd4", s: "#0c1a24", sat: 0.8 } : map.island === "astra" ? { m: "#c4bce8", s: "#120c2a", sat: 0.62 } : null;
+    // 화면 주변 청크만 보관해 큰 맵을 오래 탐험해도 캔버스 메모리가 무한히 늘지 않게 한다.
     this.chunks = new Map();
+    this.chunkLimit = 32;
     this.doorsOpen = map.doorsOpen;
     this.decos = (map.objects ?? []).filter((o) => o.kind === "deco");
+    // 장식물을 청크별로 미리 분류한다. 새 청크를 만들 때 맵 전체 장식물을 반복 탐색하지 않는다.
+    // 기존 렌더링의 경계 여유(20px)를 유지하기 위해 인접 청크에도 등록한다.
+    this.decosByChunk = new Map();
+    const chunkPx = CHUNK * TILE;
+    for (const d of this.decos) {
+      if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
+      const x0 = Math.floor((d.x - 20) / chunkPx), x1 = Math.floor((d.x + 20) / chunkPx);
+      const y0 = Math.floor((d.y - 20) / chunkPx), y1 = Math.floor((d.y + 20) / chunkPx);
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+        const key = cx + "," + cy;
+        let list = this.decosByChunk.get(key);
+        if (!list) this.decosByChunk.set(key, list = []);
+        list.push(d);
+      }
+    }
+    this.revealCellX = -1; this.revealCellY = -1;
     this.explored = new Uint8Array(this.w * this.h);
   }
   t(x, y) { return x < 0 || y < 0 || x >= this.w || y >= this.h ? T.VOID : this.tiles[y * this.w + x]; }
@@ -64,16 +82,22 @@ export class TileMap {
   chunk(cx, cy) {
     const key = cx + "," + cy;
     let c = this.chunks.get(key);
-    if (c) return c;
+    if (c) {
+      // Map을 LRU 순서로 유지해 최근 화면의 청크는 재사용하고 오래된 청크는 메모리에서 해제한다.
+      this.chunks.delete(key);
+      this.chunks.set(key, c);
+      return c;
+    }
     c = new OffscreenCanvas(CHUNK * TILE, CHUNK * TILE);
     const g = c.getContext("2d");
     g.imageSmoothingEnabled = false;
     for (let ty = 0; ty < CHUNK; ty++) for (let tx = 0; tx < CHUNK; tx++) this.drawTile(g, cx * CHUNK + tx, cy * CHUNK + ty, tx * TILE, ty * TILE);
-    for (const d of this.decos) {
+    for (const d of this.decosByChunk.get(key) ?? []) {
       const x = d.x - cx * CHUNK * TILE, y = d.y - cy * CHUNK * TILE;
       if (x > -20 && y > -20 && x < CHUNK * TILE + 20 && y < CHUNK * TILE + 20) this.drawDeco(g, d, x, y);
     }
     this.chunks.set(key, c);
+    if (this.chunks.size > this.chunkLimit) this.chunks.delete(this.chunks.keys().next().value);
     return c;
   }
 
@@ -281,6 +305,9 @@ export class TileMap {
   /** 미니맵 (탐색한 곳만) */
   reveal(px, py, r = 9) {
     const cx = Math.floor(px / TILE), cy = Math.floor(py / TILE);
+    // 같은 타일 안에서는 시야 원이 바뀌지 않으므로 탐색 배열을 다시 순회할 필요가 없다.
+    if (cx === this.revealCellX && cy === this.revealCellY) return false;
+    this.revealCellX = cx; this.revealCellY = cy;
     let changed = false;
     for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
       if (x < 0 || y < 0 || x >= this.w || y >= this.h || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
