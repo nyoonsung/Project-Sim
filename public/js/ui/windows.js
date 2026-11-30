@@ -66,7 +66,7 @@ function iconEl(it) {
   let url = iconUrl.get(cv);
   if (!url) { try { url = cv.toDataURL(); } catch { url = ""; } iconUrl.set(cv, url); }
   const im = document.createElement("img");
-  im.className = "ico"; im.width = 18; im.height = 18; im.decoding = "sync"; im.draggable = false; im.alt = "";
+  im.className = "ico"; im.width = 32; im.height = 32; im.decoding = "sync"; im.draggable = false; im.alt = "";
   im.src = url;
   return im;
 }
