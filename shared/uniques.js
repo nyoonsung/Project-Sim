@@ -1,4 +1,5 @@
 // 보스 유니크 장비: 보스마다 하나, 그 보스를 잡았을 때만 0.3% 확률로 떨어진다.
+import { DUNGEONS } from "./zones.js";
 //  · 등급 "유니크": 기본 능력치 ×4.4, 추가 옵션 4개 + 보스 특징을 딴 고유 능력치(서명 능력치)
 //  · 강함은 '얻은 깊이'로 정해진다: 던전을 이어 붙인 누적 층(제1 던전 1~100 → 제2 101~130 → 베르단 131~230 → 왕릉 231~260 → 성좌 261~325)
 //  · 장착하면 2D·3D 캐릭터 외형에 보스 느낌이 입혀진다(무기 색·발광, 투구 장식, 갑옷 색·망토, 장신구 오라)
@@ -11,6 +12,36 @@ export const UNIQUE_DUNGEON_NAME = { 1: "제1 던전", 2: "제2 던전", 3: "베
 
 /** 누적 깊이(1~325) */
 export const uniqueDepth = (dungeon, floor) => Math.max(1, Math.min(UNIQUE_DEPTH_MAX, (UNIQUE_DEPTH_OFFSET[dungeon] ?? 0) + Math.max(1, Math.floor(floor || 1))));
+
+/**
+ * 보스 ID별 실제 출현 위치. 던전 맵의 구역 구성과 floorKind 규칙을 따라 계산한다.
+ * 제1~4 던전: 구역 중간 보스는 구역 5층, 주요 보스는 구역 10층.
+ * 성좌의 시련: 각 별자리의 5층에 수호성이 등장한다.
+ */
+export const UNIQUE_BOSS_LOCATIONS = (() => {
+  const locations = {};
+  for (const dungeon of Object.values(DUNGEONS)) {
+    const span = dungeon.span ?? 10;
+    dungeon.zones.forEach((zone, index) => {
+      const firstFloor = index * span + 1;
+      if (dungeon.id === 5) {
+        const bossId = zone.boss ?? zone.mid;
+        if (bossId) locations[bossId] = { dungeon: dungeon.id, floor: firstFloor + span - 1 };
+        return;
+      }
+      if (zone.mid) locations[zone.mid] = { dungeon: dungeon.id, floor: firstFloor + 4 };
+      if (zone.boss) locations[zone.boss] = { dungeon: dungeon.id, floor: firstFloor + span - 1 };
+    });
+  }
+  return Object.freeze(Object.fromEntries(Object.entries(locations).map(([bossId, loc]) => [
+    bossId,
+    Object.freeze({
+      ...loc,
+      depth: uniqueDepth(loc.dungeon, loc.floor),
+      dungeonName: UNIQUE_DUNGEON_NAME[loc.dungeon] ?? "던전",
+    }),
+  ])));
+})();
 /** 깊이 → 아이템 레벨(1~250): 제1 던전은 층 = 레벨, 그 뒤 던전들은 101~250에 이어서 배치 */
 export const uniqueIlvl = (depth, cap = 250) => {
   const d = Math.max(1, Math.min(UNIQUE_DEPTH_MAX, depth));

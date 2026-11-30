@@ -5,7 +5,7 @@ import { itemTip } from "./ui/windows.js";
 import { itemIcon } from "./ui/icons.js";
 import { CLASS_INFO, STATS } from "/shared/classes.js";
 import { MATERIALS, RARITIES, SLOT_NAME, SLOTS, WEAPON_TYPES, OFFHAND_TYPES, ARMOR_NAMES, VARIANT_TRAITS, RARITY_OPTS, OPTIONS, MYTHIC_EFFECTS, MYTHIC_TITLE_LIST, ENCHANTS, MAX_ENH, makeItem, optionMax, VMATS, SIGIL_NAMES } from "/shared/items.js";
-import { UNIQUES } from "/shared/uniques.js";
+import { UNIQUES, UNIQUE_BOSS_LOCATIONS } from "/shared/uniques.js";
 import { PATHS } from "/shared/classes2.js";
 import { ASTRA, CONSTELLATIONS } from "/shared/astra.js";
 import { ITEMS, TITLE_COLORS, INVENTORY_SLOTS } from "/shared/constants.js";
@@ -376,11 +376,29 @@ function exactGiveBox(c, act) {
         ["신화 효과", sel(st.mythic, Object.entries(MYTHIC_EFFECTS).map(([k, v]) => [k, `${v.name} — ${v.desc}`]), (v) => { st.mythic = v; upd(); })],
         ["이름 앞말", sel(st.title, MYTHIC_TITLE_LIST.map((t) => [t, t]), (v) => { st.title = v; upd(); })]] : []),
       ...(st.rarity === "유니크" ? (() => {
-        // 보스 유니크: 이 부위의 유니크 중에서 고른다 + 획득 깊이(1~325)
+        // 보스별 실제 등장 층과 누적 깊이를 아이템 이름 옆에 표시한다.
         const list = Object.values(UNIQUES).filter((d) => d.slot === st.slot);
-        if (!list.some((d) => d.id === st.unique)) st.unique = list[0]?.id ?? "";
-        return [["보스 유니크", sel(st.unique, list.map((d) => [d.id, d.name]), (v) => { st.unique = v; upd(); })],
-          ["획득 깊이", num(st.uDepth, 1, 325, (v) => { st.uDepth = Math.max(1, Math.min(325, +v || 1)); upd(); })]];
+        if (!list.some((d) => d.id === st.unique)) {
+          st.unique = list[0]?.id ?? "";
+          st.uDepth = UNIQUE_BOSS_LOCATIONS[st.unique]?.depth ?? st.uDepth;
+        }
+        const locationText = (id) => {
+          const loc = UNIQUE_BOSS_LOCATIONS[id];
+          return loc ? `${loc.dungeonName} ${loc.floor}층 · 누적 깊이 ${loc.depth}층` : "출현 위치 미등록";
+        };
+        const locationInfo = h("div", { class: "gm-unique-location", text: locationText(st.unique) });
+        const depthInput = num(st.uDepth, 1, 325, (v) => { st.uDepth = Math.max(1, Math.min(325, +v || 1)); upd(); });
+        return [
+          ["보스 유니크", sel(st.unique, list.map((d) => [d.id, `${d.name} · ${locationText(d.id)}`]), (v) => {
+            st.unique = v;
+            const loc = UNIQUE_BOSS_LOCATIONS[v];
+            locationInfo.textContent = locationText(v);
+            if (loc) { st.uDepth = loc.depth; depthInput.value = loc.depth; }
+            upd();
+          })],
+          ["획득 가능 깊이", locationInfo],
+          ["능력치 적용 깊이", depthInput],
+        ];
       })() : []),
       ["인챈트", sel(st.ench, [["", "없음"], ...Object.entries(ENCHANTS).map(([k, v]) => [k, `${v.name} — ${v.desc}`])], (v) => { st.ench = v; upd(); })],
     ];
