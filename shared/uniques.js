@@ -208,6 +208,22 @@ export function uniqueSignature(def, depth, ilvl) {
 export const flavorName = (def) => FLAVOR[def?.flavor]?.desc ?? "";
 
 /**
+ * 유니크 전용 특수 능력: 보스 성향마다 하나. 같은 계열의 심연 효과보다 강하다.
+ * (아이템에 저장하지 않고 보스 정의에서 바로 정해진다 → 이미 얻은 유니크도 그대로 적용)
+ */
+export const UNIQUE_EFFECTS = {
+  u_wrath: { flavor: "might", name: "보스의 분노", desc: "직접 공격 적중 시 15% 확률로 공격력 240% 추가 피해 (재사용 1초)" },
+  u_bulwark: { flavor: "guard", name: "불굴의 성채", desc: "받는 피해 -8%. HP 50% 이하로 떨어지면 최대 HP 30% 보호막 (재사용 15초)" },
+  u_gale: { flavor: "swift", name: "폭풍 질주", desc: "적 처치 시 5초간 이동 속도 +30%, 공격 속도 +20%, 주는 피해 +10%" },
+  u_ruin: { flavor: "precise", name: "파멸의 눈", desc: "치명타 피해 +30%p. 치명타 시 5초간 대상이 받는 피해 증가 표식 (재사용 2초)" },
+  u_pulse: { flavor: "life", name: "생명의 맥동", desc: "직접 공격 피해의 10%만큼 HP 회복 (초당 최대 HP 12% 제한), 적 처치 시 HP 6% 회복" },
+  u_overflow: { flavor: "arcane", name: "비전 범람", desc: "적 처치 시 HP·MP 12% 회복. 직접 공격 적중 시 MP 1% 회복 (초당 최대 MP 5% 제한)" },
+};
+const EFFECT_BY_FLAVOR = Object.fromEntries(Object.entries(UNIQUE_EFFECTS).map(([k, v]) => [v.flavor, k]));
+/** 이 유니크(보스 id)의 특수 능력 키 */
+export const uniqueEffectOf = (id) => EFFECT_BY_FLAVOR[UNIQUES[id]?.flavor] ?? null;
+
+/**
  * 장착한 유니크들이 캐릭터 외형에 주는 것 (2D·3D 공용, 클라이언트에서 사용)
  * ids: 장착한 유니크 보스 id 목록 → { tint?, acc: [[종류, 색]], weapon?: {col, hi, dark}, shield?: {col, hi, dark} }
  */

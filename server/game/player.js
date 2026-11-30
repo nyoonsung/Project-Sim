@@ -4,7 +4,7 @@ import { ASTRA, CONSTELLATIONS, CONST_BY_KEY, newAstraRecord } from "../../share
 import { CLASS_INFO, xpToNext, stageOf } from "../../shared/classes.js";
 import { SKILLS, unlockStage, adventurerBasic } from "../../shared/skills.js";
 import { MAX_LEVEL, STAT_POINTS_PER_LEVEL, PLAYER_RADIUS, ITEMS, TITLE_COLORS, TITLE_MAX, INVENTORY_SLOTS, SKILL_SLOTS } from "../../shared/constants.js";
-import { starterGear, ensureDur, upgradeMythic, syncMythic, ensureAbyss, syncAbyss, VMATS } from "../../shared/items.js";
+import { starterGear, ensureDur, upgradeMythic, syncMythic, ensureAbyss, syncAbyss, syncUnique, VMATS } from "../../shared/items.js";
 import { PATHS, TIER_LEVEL, CLASS2_LEVEL } from "../../shared/classes2.js";
 import { newPvpRecord, checkPvpStats, PVP_PRESETS, PVP } from "../../shared/pvp.js";
 
@@ -150,6 +150,7 @@ export function sanitizeChar(c, name) {
   for (const it of Object.values(out.equip)) { ensureAbyss(it); ensureDur(it); upgradeMythic(it); }
   syncMythic(out);
   syncAbyss(out);
+  syncUnique(out); // 유니크 기준(배율·옵션 수)이 바뀌었으면 다시 계산
   return out;
 }
 
@@ -243,6 +244,7 @@ export function refreshStats(u) {
   u.mythicIron = s.mythic.includes("iron_will");
   u.mythic = new Set(s.mythic);
   u.abyss = new Set(s.abyssEffects ?? []);
+  u.uniq = new Set(s.uniqueEffects ?? []); // 유니크 전용 특수 능력
 }
 
 /** 경험치 획득 → 레벨업 (레벨업마다 스탯 3점) */

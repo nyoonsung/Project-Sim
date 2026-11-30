@@ -84,6 +84,7 @@ export function deriveStats(ch) {
     shield: 1 + g("shield"),
     mythic: gear.mythic,
     abyssEffects: gear.abyssEffects,
+    uniqueEffects: gear.uniqueEffects,
     vmods: gear.vmods ?? {},
     cls2: c2 ? ch.cls2 : null,
     dmgType: info.dmgType,

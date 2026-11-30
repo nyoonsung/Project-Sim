@@ -147,7 +147,7 @@ export function dealDamage(room, src, t, o, now) {
         const chance = Math.min(room.kind === "pvp" ? PVP.critCap : CRIT.CHANCE_CAP, src.stats.crit + buffSum(src, "crit") + (o.critBonus ?? 0) + (room.rule?.crit ?? 0));
         if (Math.random() < chance) {
           crit = true;
-          dmg *= Math.min(room.kind === "pvp" ? PVP.critDmgCap : CRIT.DAMAGE_CAP + 0.5, Math.min(CRIT.DAMAGE_CAP, src.stats.critDmg + buffSum(src, "critDmg") + (src.abyss?.has("eclipse_focus") ? 0.20 : 0)) + (o.critDmg ?? 0));
+          dmg *= Math.min(room.kind === "pvp" ? PVP.critDmgCap : CRIT.DAMAGE_CAP + 0.5, Math.min(CRIT.DAMAGE_CAP, src.stats.critDmg + buffSum(src, "critDmg") + (src.abyss?.has("eclipse_focus") ? 0.20 : 0) + (src.uniq?.has("u_ruin") ? 0.30 : 0)) + (o.critDmg ?? 0));
         }
       }
     }
@@ -163,6 +163,7 @@ export function dealDamage(room, src, t, o, now) {
   if (t.team === "p") {
     let dr = (t.stats?.dr ?? 0) + buffSum(t, "dr");
     if (t.mythicIron && t.hp / t.maxHp <= 0.4) dr += 0.3;
+    if (t.uniq?.has("u_bulwark")) dr += 0.08;
     if (t.abyss?.has("chrono_guard") && now >= (t.icd.get("a_chrono_guard") ?? 0)) {
       dr += 0.18;
       t.icd.set("a_chrono_guard", now + 12);
@@ -205,6 +206,10 @@ export function dealDamage(room, src, t, o, now) {
   if (room.rule?.poison && t.type === "p" && src?.team === "m" && !o.dot && real > 0 && !t.status.has("poison")) applyStatus(room, src, t, { type: "poison", dur: 4, pow: 0.05 }, now);
   t.lastHurt = now;
   if (t.team === "p" && real > 0) {
+    if (t.uniq?.has("u_bulwark") && t.hp > 0 && t.hp / t.maxHp <= 0.5 && now >= (t.icd.get("u_bulwark") ?? 0)) {
+      t.icd.set("u_bulwark", now + 15);
+      giveShield(room, t, t.maxHp * 0.30, 5, now);
+    }
     if (t.abyss?.has("null_guard") && t.hp > 0 && t.hp / t.maxHp <= 0.4 && now >= (t.icd.get("a_null_guard") ?? 0)) {
       t.icd.set("a_null_guard", now + 18);
       giveShield(room, t, t.maxHp * 0.20, 5, now);
