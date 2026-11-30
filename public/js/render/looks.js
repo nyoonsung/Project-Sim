@@ -1,6 +1,7 @@
 // 직업·몬스터·보스 → 0x72 스프라이트 + 색. 무기는 손에 들고 조준 방향으로 휘두른다.
 import { dtReady, has, frame, animName, drawFoot } from "./dt2.js";
 import { uniqueSkin } from "/shared/uniques.js";
+import { HERO_VISUALS, CLASS2_VISUALS, PIXEL_OUTFITS, MONSTER_DESIGNS, BOSS_DESIGNS } from "/shared/visuals.js";
 
 // 장착한 유니크 조합 → 외형 (조합별로 한 번만 계산)
 const skinCache = new Map();
@@ -48,32 +49,9 @@ const TINT = {
   blue: { m: "#a8c4ff", s: "#000818" }, night: { m: "#9c8cb4", s: "#00000a" }, cream: { m: "#fff4d8", s: "#202018" }, bronze: { m: "#f4cc94", s: "#100800" },
 };
 
-// 직업 → 몸
-const HERO = {
-  adventurer: { body: "knight_m" }, sword: { body: "knight_m", tint: TINT.blue }, fist: { body: "lizard_m" }, archer: { body: "elf_m" },
-  rogue: { body: "elf_f", tint: TINT.night }, mage: { body: "wizzard_m" }, priest: { body: "wizzard_f", tint: TINT.cream }, smith: { body: "knight_f", tint: TINT.bronze },
-};
-// 2차 전직 외형: 1차 전직 몸(실루엣)은 그대로 두고, 색(전직 고유색)과 장신구·오라로 차별화
-//  acc: [종류, 색] — 뒤(망토·날개·톱니·그림자)는 몸 뒤에, 앞(왕관·후광·뿔·구슬·불씨 …)은 몸 앞에 그림
-const HERO2 = {
-  darkknight: { tint: { m: "#c88aa0", s: "#1a0008" }, acc: [["cape", "#5a0a1a"], ["horns", "#3a0a14"], ["aura", "#c0304a"]] },
-  swordmaster: { tint: { m: "#cfe4ff", s: "#06101e" }, acc: [["cape", "#2a4a8a"], ["plume", "#7ab8ff"], ["aura", "#7ab8ff"]] },
-  vajra: { tint: { m: "#ffe8a4", s: "#181000" }, acc: [["halo", "#ffd860"], ["beads", "#c89040"], ["aura", "#e8c060"]] },
-  striker: { tint: { m: "#ffe8a0", s: "#201400" }, acc: [["scarf", "#ff5a3a"], ["sparks", "#ffe070"]] },
-  archmage: { tint: { m: "#b8e8ff", s: "#001428" }, acc: [["orbs", null], ["aura", "#7fd8ff"]] },
-  warlock: { tint: { m: "#b488ff", s: "#120024" }, acc: [["horns", "#5a2a8a"], ["shadow", "#a060e0"]] },
-  arcanearcher: { tint: { m: "#d0c0ff", s: "#100828" }, acc: [["scarf", "#6a4ac8"], ["runes", "#b090ff"]] },
-  windwalker: { tint: { m: "#c8ffd8", s: "#002010" }, acc: [["scarf", "#2aa870"], ["wind", "#c8ffe0"]] },
-  sentinel: { tint: { m: "#c8d0c0", s: "#0a0c08" }, acc: [["cape", "#4a5a3a"], ["glint", "#ff4040"]] },
-  nightblade: { tint: { m: "#a898d8", s: "#04001a" }, acc: [["scarf", "#3a2a6a"], ["eyes", "#c0a0ff"]] },
-  assassin: { tint: { m: "#8a8098", s: "#000000" }, acc: [["cape", "#101018"], ["shadow", "#303040"], ["eyes", "#ff3040"]] },
-  trickster: { tint: { m: "#c0f0a0", s: "#081000" }, acc: [["cards", "#f0f0e0"], ["shadow", "#80ff60"]] },
-  inquisitor: { tint: { m: "#fff8e4", s: "#302c20" }, acc: [["wings", "#fff4d0"], ["halo", "#ffe8a0"]] },
-  heretic: { tint: { m: "#e8a0c8", s: "#200010" }, acc: [["thorns", "#a02060"], ["shadow", "#d060a0"]] },
-  volcano: { tint: { m: "#ffb080", s: "#300800" }, acc: [["cape", "#7a1a08"], ["embers", "#ff7030"]] },
-  mechanic: { tint: { m: "#d0d8e0", sat: 0.15 }, acc: [["gear", "#9aa8b8"], ["sparks", "#7ae0ff"]] },
-  king: { tint: { m: "#ffe2a4", s: "#120800" }, acc: [["cape", "#8a1a24"], ["crown", "#ffd860"], ["aura", "#ffd35a"]] },
-};
+// 직업·2차 전직별 실루엣, 복장, 작은 픽셀 장비는 shared/visuals.js에서 관리한다.
+const HERO = HERO_VISUALS;
+const HERO2 = CLASS2_VISUALS;
 const BACK_ACC = new Set(["cape", "wings", "gear", "shadow", "aura", "wind"]);
 
 // 무기 종류 → 스프라이트 (bow는 직접 그림, knuckle은 맨손)
@@ -111,17 +89,340 @@ export function dtLookFor(e) {
   if (e.k === "p") {
     const h = HERO[info.c] ?? HERO.adventurer, h2 = info.c2 ? HERO2[info.c2] : null;
     const sk = Array.isArray(info.us) && info.us.length ? skinOf(info.us) : null;
+    const candidate = h2?.body ?? h.body;
+    const body = has(candidate + "_idle_anim_f0") ? candidate : h.body;
     return {
-      body: h.body, tint: sk?.tint ?? h2?.tint ?? h.tint ?? null, scale: 2, hero: true, weapon: info.w, off: info.o,
-      acc: mergeAcc(h2?.acc ?? null, sk?.acc), wskin: sk?.weapon ?? null, shskin: sk?.shield ?? null, uniqueGear: sk?.gear ?? [], usKey: sk?.key ?? "",
+      body,
+      tint: sk?.tint ?? h2?.tint ?? h.tint ?? null,
+      design: h2?.style ?? h.style,
+      scale: 2, hero: true, weapon: info.w, off: info.o,
+      acc: mergeAcc(mergeAcc(h.acc ?? null, h2?.acc ?? null), sk?.acc),
+      wskin: sk?.weapon ?? null, shskin: sk?.shield ?? null,
+      uniqueGear: sk?.gear ?? [], usKey: sk?.key ?? "",
     };
   }
-  if (e.k === "m") { const m = MON[info.m]; if (!m || !has(m[0] + "_idle_anim_f0")) return null; return { body: m[0], tint: m[1] ?? null, scale: info.el ? 2.3 : 2 }; }
-  if (e.k === "b") { const b = BOSS[info.b]; if (!b) return null; return { body: b[0], tint: b[1] ?? null, scale: b[2] }; }
+  if (e.k === "m") {
+    const m = MON[info.m], design = MONSTER_DESIGNS[info.m];
+    if (!m || !has(m[0] + "_idle_anim_f0")) return null;
+    return { body: m[0], tint: m[1] ?? null, design, scale: info.el ? 2.3 : 2 };
+  }
+  if (e.k === "b") {
+    const b = BOSS[info.b];
+    if (!b || !has(b[0] + "_idle_anim_f0")) return null;
+    return { body: b[0], tint: b[1] ?? null, design: BOSS_DESIGNS[info.b], scale: b[2] };
+  }
   return null;
 }
 
 const ease = (p) => 1 - (1 - p) * (1 - p);
+
+// 수제 RPG풍 장비를 작은 사각 픽셀로 얹는다. 흐릿한 그라데이션 대신 1~3px 색면만 사용한다.
+export function drawPixelOutfit(ctx, style, x, y, flip = false, t = 0) {
+  const o = PIXEL_OUTFITS[style];
+  if (!o) return false;
+  const d = flip ? -1 : 1;
+  const px = (ox, oy, w, h, col) => {
+    if (!col) return;
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(x + ox * d), Math.round(y + oy), w, h);
+  };
+
+  // 등 장비: 배낭·화살통은 작고 네모난 실루엣으로 표시한다.
+  if (o.pack) {
+    px(-d * 10 - 2, -38, 5, 12, o.dark);
+    px(-d * 10 - 1, -37, 3, 9, o.pack);
+    px(-d * 10, -35, 2, 2, o.trim);
+  }
+  if (o.quiver) {
+    px(-d * 9 - 2, -42, 5, 16, o.dark);
+    px(-d * 9 - 1, -41, 3, 13, o.quiver);
+    px(-d * 9, -46, 1, 7, o.trim);
+    px(-d * 7, -45, 1, 6, o.trim);
+  }
+
+  // 옷의 중심판, 어깨, 허리띠.
+  if (o.coat) {
+    px(-7, -36, 14, 2, o.dark);
+    px(-6, -34, 12, 10, o.coat);
+    px(-8, -33, 3, 7, o.dark);
+    px(5, -33, 3, 7, o.dark);
+    px(-6, -33, 2, 8, o.trim);
+    px(4, -33, 2, 8, o.dark);
+    if (o.shoulder) {
+      px(-10, -36, 4, 5, o.dark); px(-9, -35, 3, 3, o.shoulder);
+      px(6, -36, 4, 5, o.dark); px(7, -35, 3, 3, o.shoulder);
+    }
+    px(-7, -24, 14, 2, o.dark);
+    px(-6, -23, 12, 1, o.trim);
+    px(-7, -21, 14, 3, o.belt ?? o.dark);
+    px(-1, -21, 3, 3, o.trim ?? o.emblem);
+  }
+  if (o.apron) {
+    px(-6, -23, 12, 9, o.dark);
+    px(-5, -22, 10, 7, o.apron);
+    px(-4, -21, 8, 1, o.trim);
+    px(-3, -16, 1, 2, o.dark); px(2, -16, 1, 2, o.dark);
+  }
+  if (o.gloves) {
+    px(-11, -23, 4, 5, o.dark); px(-10, -22, 3, 4, o.gloves);
+    px(7, -23, 4, 5, o.dark); px(8, -22, 3, 4, o.gloves);
+  }
+  if (o.metal) {
+    px(-6, -20, 3, 2, o.metal); px(4, -20, 3, 2, o.metal);
+  }
+
+  // 목도리와 직업 문양은 한두 줄 픽셀로만 표현한다.
+  if (o.scarf) {
+    px(-6, -39, 12, 3, o.dark); px(-5, -39, 10, 2, o.scarf);
+    px(-d * 5, -37, 3, 7, o.scarf);
+  }
+  if (o.emblem) {
+    px(-1, -33, 3, 7, o.emblem);
+    px(-4, -30, 9, 2, o.emblem);
+    px(-1, -27, 2, 2, o.trim);
+  }
+  if (o.cross) {
+    px(-1, -34, 3, 10, o.cross); px(-4, -31, 9, 3, o.cross);
+  }
+  if (o.beads) {
+    for (let i = 0; i < 5; i++) px(-5 + i * 2, -38 + (i === 2 ? 1 : 0), 2, 2, o.beads);
+  }
+
+  // 머리 장식은 얼굴을 가리지 않고 외곽만 바꾼다.
+  switch (o.head) {
+    case "hood":
+      px(-8, -55, 16, 3, o.dark); px(-7, -54, 14, 2, o.headColor);
+      px(-9, -52, 3, 9, o.dark); px(-8, -51, 2, 7, o.headColor);
+      px(6, -52, 3, 9, o.dark); px(6, -51, 2, 7, o.headColor);
+      px(-6, -44, 2, 2, o.trim); px(5, -44, 2, 2, o.trim);
+      break;
+    case "hat":
+      px(-11, -53, 22, 3, o.dark); px(-9, -53, 18, 2, o.headColor);
+      px(-5, -56, 10, 4, o.dark); px(-4, -60, 8, 5, o.headColor);
+      px(-2, -63, 5, 4, o.dark); px(-1, -62, 3, 3, o.headColor);
+      px(-4, -56, 3, 1, o.trim);
+      break;
+    case "mitre":
+      px(-7, -54, 14, 4, o.dark); px(-6, -53, 12, 3, o.headColor);
+      px(-4, -58, 8, 5, o.dark); px(-3, -57, 6, 4, o.headColor);
+      px(-1, -60, 3, 3, o.trim);
+      break;
+    case "band":
+      px(-7, -51, 14, 3, o.dark); px(-6, -50, 12, 2, o.headColor);
+      px(-8, -49, 3, 2, o.dark);
+      break;
+    case "darkhelm":
+      px(-8, -56, 16, 8, o.dark); px(-6, -55, 12, 6, o.headColor);
+      px(-7, -48, 14, 3, o.dark); px(-5, -49, 10, 2, o.mask ?? o.dark);
+      px(-3, -48, 2, 1, o.eyes); px(2, -48, 2, 1, o.eyes);
+      break;
+    case "spiky":
+      px(-6, -55, 12, 4, o.headColor);
+      px(-5, -58, 4, 4, o.headColor); px(-1, -60, 4, 5, o.trim ?? o.headColor);
+      px(3, -57, 4, 4, o.headColor);
+      break;
+    case "feather":
+      px(-6, -54, 12, 3, o.dark); px(-4, -55, 8, 2, o.headColor);
+      px(3, -60, 3, 6, o.trim ?? o.headColor); px(5, -62, 2, 4, o.headColor);
+      break;
+    case "cap":
+      px(-8, -54, 16, 3, o.dark); px(-6, -55, 12, 3, o.headColor);
+      px(3, -53, 8, 2, o.dark);
+      break;
+    case "crown":
+      px(-8, -55, 16, 3, o.dark); px(-7, -56, 14, 2, o.headColor);
+      px(-7, -60, 3, 5, o.headColor); px(-1, -62, 3, 7, o.headColor);
+      px(5, -60, 3, 5, o.headColor); px(-1, -56, 3, 2, o.trim);
+      break;
+    case "goggles":
+      px(-8, -54, 16, 3, o.dark); px(-6, -55, 5, 4, o.trim);
+      px(1, -55, 5, 4, o.trim); px(-5, -54, 3, 2, o.headColor);
+      px(2, -54, 3, 2, o.headColor);
+      break;
+    case "helm":
+      px(-8, -56, 16, 8, o.dark); px(-6, -55, 12, 6, o.headColor);
+      px(-5, -49, 10, 2, o.dark); px(-3, -48, 6, 1, o.emblem ?? o.trim);
+      break;
+  }
+  if (o.beard) {
+    px(-4, -44, 8, 3, o.beard); px(-3, -41, 6, 3, o.beard);
+    px(-2, -38, 4, 2, o.beard);
+  }
+  if (o.mask) {
+    px(-6, -47, 12, 3, o.dark); px(-4, -46, 8, 2, o.mask);
+  }
+  if (o.eyes) {
+    px(-4, -48, 2, 2, o.eyes); px(2, -48, 2, 2, o.eyes);
+  }
+  if (o.horns) {
+    px(-8, -59, 3, 5, o.dark); px(-9, -62, 2, 4, o.horns);
+    px(5, -59, 3, 5, o.dark); px(7, -62, 2, 4, o.horns);
+  }
+  if (o.lava) {
+    px(-4, -32, 2, 4, o.lava); px(2, -27, 2, 4, o.lava);
+    px(-1, -20, 2, 3, o.lava);
+  }
+  return true;
+}
+
+// 사람형 몬스터도 외형을 덧그려 무기·투구·색만 바뀐 복사본처럼 보이지 않게 한다.
+// 몬스터는 종별 특징을 1~3px짜리 큰 색면으로 더한다. 과한 빛·파티클 대신 수제 픽셀 실루엣을 우선한다.
+export function drawPixelMonsterDetails(ctx, style, x, y, flip = false, size = 1) {
+  if (!style) return false;
+  const d = flip ? -1 : 1, q = Math.max(1, Math.min(2, size));
+  const px = (ox, oy, w, h, color) => { if (color) { ctx.fillStyle = color; ctx.fillRect(Math.round(x + ox * d * q), Math.round(y + oy * q), Math.max(1, w * q), Math.max(1, h * q)); } };
+  const plate = "#6d6b68", ink = "#211b20", cream = "#d5ccb8";
+  if (style === "skeleton") {
+    px(-7,-34,14,8,ink); px(-5,-33,10,6,cream);
+    for(let i=0;i<3;i++)px(-5,-29+i*3,10,1,plate);
+    px(-6,-54,12,9,ink); px(-5,-53,10,7,cream);
+    px(-3,-50,2,2,ink); px(2,-50,2,2,ink); px(-1,-47,2,1,plate);
+    return true;
+  }
+  if (style === "goblin") {
+    px(-10,-51,4,3,ink); px(-11,-53,3,3,"#8b9f50");
+    px(6,-51,4,3,ink); px(8,-53,3,3,"#8b9f50");
+    px(-6,-49,12,4,"#94b65e"); px(-3,-47,2,2,"#25251c"); px(2,-47,2,2,"#25251c");
+    px(-6,-35,12,10,"#73513a"); px(-5,-33,10,7,"#9a774b"); px(-1,-31,3,2,"#c7a46b");
+    return true;
+  }
+  if (style === "slime") {
+    px(-9,-20,18,8,ink); px(-7,-22,14,9,"#5a9a65"); px(-4,-25,8,4,"#84bd72");
+    px(-4,-18,2,2,"#1b2528"); px(3,-18,2,2,"#1b2528"); px(-1,-14,3,1,"#e4e2c4");
+    px(-7,-23,3,2,"#a8d47e");
+    return true;
+  }
+  if (style === "bat") {
+    px(-12,-22,8,4,ink); px(4,-22,8,4,ink);
+    px(-9,-24,6,3,"#4f3d65"); px(3,-24,6,3,"#4f3d65");
+    px(-3,-25,6,7,ink); px(-2,-24,4,5,"#5f4b79");
+    px(-2,-21,1,1,"#d66b85"); px(2,-21,1,1,"#d66b85");
+    return true;
+  }
+  if (style === "toad") {
+    px(-8,-29,5,5,"#78964c"); px(4,-29,5,5,"#78964c");
+    px(-6,-28,2,2,"#171f1b"); px(5,-28,2,2,"#171f1b");
+    px(-7,-23,14,5,"#89a955"); px(-4,-21,8,2,"#d1b780");
+    return true;
+  }
+  if (style === "beast") {
+    px(-8,-39,5,7,ink); px(-7,-42,3,5,"#9a7952");
+    px(4,-39,5,7,ink); px(5,-42,3,5,"#9a7952");
+    px(-7,-35,14,9,"#88785b"); px(-5,-32,10,5,"#b39b75");
+    px(-3,-37,2,2,"#2a2420"); px(3,-37,2,2,"#2a2420");
+    px(-1,-30,3,2,"#e2d5bb");
+    return true;
+  }
+  if (style === "fire") {
+    px(-7,-53,14,7,ink); px(-5,-52,10,5,"#a84d2b");
+    px(-8,-57,4,7,"#603326"); px(5,-57,4,7,"#603326");
+    px(-4,-49,2,2,"#ffbd56"); px(3,-49,2,2,"#ffbd56");
+    px(-6,-35,12,10,"#854126"); px(-4,-33,8,6,"#c66432");
+    px(-2,-32,2,4,"#f0a34a"); px(2,-27,2,3,"#e58a3a");
+    return true;
+  }
+  if (style === "wisp") {
+    px(-7,-37,14,15,ink); px(-5,-39,10,16,"#56456f");
+    px(-3,-32,2,2,"#d0a7ec"); px(3,-32,2,2,"#d0a7ec");
+    px(-2,-27,4,1,"#b995d7"); px(-8,-24,3,4,"#392d4d"); px(6,-24,3,4,"#392d4d");
+    return true;
+  }
+  if (style === "automaton") {
+    px(-8,-54,16,11,ink); px(-6,-52,12,8,"#66767b");
+    px(-4,-50,3,3,"#79d0d3"); px(2,-50,3,3,"#79d0d3");
+    px(-7,-37,14,13,ink); px(-5,-35,10,9,"#59676b");
+    px(-2,-33,4,4,"#9bd9d3"); px(-8,-22,4,6,"#3b494f"); px(5,-22,4,6,"#3b494f");
+    return true;
+  }
+  if (style === "golem") {
+    px(-10,-48,20,15,ink); px(-8,-46,16,12,plate);
+    px(-7,-39,14,11,ink); px(-5,-38,10,8,"#878783");
+    px(-5,-44,3,2,"#e6bf6b"); px(3,-44,3,2,"#e6bf6b");
+    px(-3,-34,2,3,"#d2bd8a"); px(2,-30,2,2,"#d2bd8a");
+    return true;
+  }
+  if (style === "frost") {
+    px(-8,-56,16,7,"#3e526b"); px(-5,-60,4,7,"#b7d4e7"); px(2,-60,4,7,"#b7d4e7");
+    px(-6,-48,12,8,"#7fabc4"); px(-5,-35,10,10,"#a9cfdf");
+    px(-3,-46,2,2,"#effaff"); px(3,-46,2,2,"#effaff");
+    return true;
+  }
+  if (style === "storm") {
+    px(-8,-56,16,6,"#343c61"); px(-4,-61,4,7,"#c7c47b"); px(2,-61,4,7,"#c7c47b");
+    px(-7,-47,14,9,"#59678f"); px(-3,-44,6,3,"#d2c981");
+    px(-8,-34,16,9,"#454f75"); px(-1,-33,3,4,"#e6d992");
+    return true;
+  }
+  if (style === "glass") {
+    px(-7,-54,14,7,"#3b5968"); px(-5,-53,10,5,"#8cc6d0");
+    px(-3,-51,2,2,"#e6fbf6"); px(3,-51,2,2,"#e6fbf6");
+    px(-7,-35,14,10,"#587e8d"); px(-4,-33,8,6,"#a3d5d8");
+    return true;
+  }
+  if (style === "nature") {
+    px(-8,-52,16,6,"#34513a"); px(-6,-55,4,5,"#7ca65b"); px(3,-56,4,6,"#7ca65b");
+    px(-7,-36,14,11,"#456b42"); px(-4,-34,8,7,"#88a95c");
+    px(-3,-48,2,2,"#e6d98a"); px(3,-48,2,2,"#e6d98a");
+    return true;
+  }
+  if (style === "tomb" || style === "skeleton") {
+    px(-8,-55,16,9,ink); px(-6,-53,12,6,"#9b8a61");
+    px(-3,-50,2,2,"#5affe0"); px(3,-50,2,2,"#5affe0");
+    px(-7,-36,14,12,"#6d684f"); px(-4,-34,8,8,"#b3a37b");
+    px(-1,-32,3,3,"#5affe0");
+    return true;
+  }
+  if (style === "sea") {
+    px(-8,-42,16,8,ink); px(-6,-41,12,6,"#4b8d8e");
+    px(-5,-47,4,6,"#4b8d8e"); px(2,-47,4,6,"#4b8d8e");
+    px(-3,-37,2,2,"#d1f0df"); px(3,-37,2,2,"#d1f0df");
+    return true;
+  }
+  if (style === "holy") {
+    px(-8,-56,16,4,"#8b7a55"); px(-6,-55,12,3,"#eee4c5");
+    px(-3,-60,6,5,"#eee4c5"); px(-1,-59,2,3,"#e1c36c");
+    px(-7,-37,14,10,"#a08a59"); px(-4,-35,8,7,"#f0e4c7");
+    px(-1,-34,2,5,"#d8b65d");
+    return true;
+  }
+  if (style === "humanoid") {
+    px(-7,-54,14,7,ink); px(-5,-53,10,5,"#9a8d77");
+    px(-3,-51,2,2,"#e1c889"); px(3,-51,2,2,"#e1c889");
+    px(-6,-36,12,11,"#6a5948"); px(-4,-34,8,8,"#a58b65");
+    return true;
+  }
+  return false;
+}
+
+// Simple pixel facial accents over creature sprites (slimes, bats, eyes, wisps, jellies, machines).
+export function drawPixelCritterDetails(ctx, id, left, top, width, height, size = 1, flip = false) {
+  if (!id || !width || !height) return false;
+  const x = left + width * 0.5, y = top + height * 0.56;
+  const q = Math.max(1, Math.min(2, size)), d = flip ? -1 : 1;
+  const px = (ox, oy, w, h, color) => {
+    if (!color) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x + ox * d * q), Math.round(y + oy * q), Math.max(1, w * q), Math.max(1, h * q));
+  };
+  if (/slime|ooze|mimic|spore/.test(id)) {
+    px(-4,-1,2,2,"#1b2528"); px(3,-1,2,2,"#1b2528"); px(-1,3,3,1,"#e4e2c4"); px(-5,-4,3,1,"rgba(230,255,210,.75)");
+  } else if (/bat/.test(id)) {
+    px(-7,-2,5,2,"#3c2e56"); px(3,-2,5,2,"#3c2e56"); px(-2,-1,2,2,"#d66b85"); px(2,-1,2,2,"#d66b85");
+  } else if (/toad|frog/.test(id)) {
+    px(-5,-5,3,3,"#d0b76e"); px(3,-5,3,3,"#d0b76e"); px(-4,-4,1,1,"#22251c"); px(4,-4,1,1,"#22251c");
+  } else if (/eyeball|seal_eye|abyss_eye|eye/.test(id)) {
+    px(-2,-3,5,6,"#e8c6a8"); px(-1,-2,3,4,"#c14f46"); px(0,-1,2,2,"#1a1218");
+  } else if (/skull|skeleton/.test(id)) {
+    px(-5,-4,10,7,"#c9bea8"); px(-3,-2,2,2,"#2a2020"); px(2,-2,2,2,"#2a2020"); px(-1,2,3,1,"#625a4e");
+  } else if (/wisp|wraith|ghost|jelly|mote/.test(id)) {
+    px(-4,-1,2,2,"#ddd0ef"); px(3,-1,2,2,"#ddd0ef"); px(-1,3,3,1,"#c6a9d7");
+  } else if (/robot|bot|automaton|turret|bomb/.test(id)) {
+    px(-5,-4,10,7,"#344248"); px(-3,-2,2,2,"#81d9dc"); px(2,-2,2,2,"#81d9dc"); px(-1,2,3,1,"#b9c9be");
+  } else if (/wolf|hound|beast|scorpion|snake|scarab|angler/.test(id)) {
+    px(-5,-3,3,2,"#201c1a"); px(3,-3,3,2,"#201c1a"); px(-1,1,3,2,"#d6c29a");
+  }
+  return true;
+}
 /** 몸 + 무기 그리기. st = { moving, hurt, flip, aim(라디안), anim: {name, p(0~1)} | null, t, glow } */
 export function drawDT(ctx, e, L, x, y, st) {
   const { moving, hurt, flip, aim, anim, t } = st;
@@ -147,6 +448,8 @@ export function drawDT(ctx, e, L, x, y, st) {
   if (auraGear) drawUniqueAura(ctx, auraGear, x, y, t, seed);
   if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip, L.shskin, t); // 보스 고유 문양까지 방패 표면에 표시
   drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { tint: L.tint, white: hurt, scale: L.scale, flip });
+  if (L.hero && L.design) drawPixelOutfit(ctx, L.design, x, y, flip, t);
+  else if (!L.hero && L.design) drawPixelMonsterDetails(ctx, L.design, x, y, flip, L.scale >= 2.8 ? 2 : 1);
   if (st.glow) { ctx.globalAlpha = st.glow; drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { white: true, scale: L.scale, flip }); ctx.globalAlpha = 1; }
   if (uniqueArmor) drawUniqueArmorFront(ctx, uniqueArmor, x, y, flip, t, seed);
   if (uniqueHelmet) drawUniqueHelmet(ctx, uniqueHelmet, x, y, flip, t, seed);

@@ -5,6 +5,7 @@ import { hex } from "../../vendor/pixelfx/core/color.js";
 import { READY } from "../../vendor/pixelfx/core/poses.js";
 import { STAND } from "../../vendor/pixelfx/core/rig.js";
 import { CLASS_INFO } from "/shared/classes.js";
+import { HERO_VISUALS, CLASS2_VISUALS } from "/shared/visuals.js";
 import { WEAPON_TYPES } from "/shared/items.js";
 
 const C = (s) => hex(s) >>> 0;
@@ -160,12 +161,19 @@ export function sprite(look, lookKey, anim, frame, yaw = 0, scale = 1) {
 }
 
 /** 플레이어 생김새: 직업 + 장착 무기·보조장비 */
-export function playerLook(cls, weaponType, offType) {
+export function playerLook(cls, weaponType, offType, cls2 = null) {
   const base = CLASS_INFO[cls]?.look ?? CLASS_INFO.adventurer.look;
+  const visual = HERO_VISUALS[cls] ?? HERO_VISUALS.adventurer;
+  const advanced = cls2 ? CLASS2_VISUALS[cls2] : null;
   const rigW = weaponType ? WEAPON_TYPES[weaponType]?.rig ?? null : base.weapon;
-  const look = { ...base, weapon: weaponType === "knuckle" ? null : rigW, shield: offType === "shield" ? (cls === "adventurer" ? "wood" : "iron") : null };
+  const look = {
+    ...base,
+    weapon: weaponType === "knuckle" ? null : rigW,
+    shield: offType === "shield" ? (cls === "adventurer" ? "wood" : "iron") : null,
+    design: advanced?.style ?? visual.style,
+  };
   if (!weaponType) look.weapon = null;
-  return { look, key: `p:${cls}:${weaponType}:${offType}` };
+  return { look, key: `p:${cls}:${cls2 ?? "base"}:${weaponType}:${offType}` };
 }
 export function monsterLook(def) {
   const r = def.look.rig;
