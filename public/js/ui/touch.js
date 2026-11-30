@@ -44,11 +44,20 @@ export function touchAimTick() {
   // 움직이는 중엔 조이스틱 방향 앞쪽(±75°)의 적만 노림 → 가고 싶은 방향으로 공격·스킬이 나감. 멈추면 가장 가까운 적
   const t = moving ? enemyAhead(me, lastDir, 75) : nearestEnemy();
   const ahead = { x: me.rx + lastDir[0] * 80, y: me.ry + lastDir[1] * 80 };
-  G.touchTarget = t ? { x: t.rx, y: t.ry } : ahead;
   G.touchAhead = ahead; G.touchMoving = moving;
-  const faceTarget = t && (!moving || performance.now() / 1000 < (G.faceTargetUntil ?? 0));
-  const f = faceTarget ? G.touchTarget : ahead;
-  G.mouse.wx = f.x; G.mouse.wy = f.y;
+  // 3D 숄더뷰: 조준점은 화면 중앙(카메라 정면). 손가락으로 직접 조준 중이면 그 지점을 유지한다.
+  if (G.renderer?.mode === "3d" && G.renderer.aimAsCenter) {
+    if (!G.touchDirect) {
+      G.renderer.aimAt(0, 0);
+      G.touchTarget = { x: G.mouse.wx, y: G.mouse.wy };
+    }
+  } else {
+    G.touchDirect = false;
+    G.touchTarget = t ? { x: t.rx, y: t.ry } : ahead;
+    const faceTarget = t && (!moving || performance.now() / 1000 < (G.faceTargetUntil ?? 0));
+    const f = faceTarget ? G.touchTarget : ahead;
+    G.mouse.wx = f.x; G.mouse.wy = f.y;
+  }
   // 대시가 들어 있는 칸은 원호에서 숨김(오른쪽 대시 버튼으로 사용), 자동 사용 표시
   const skills = G.char?.skills ?? [];
   // 칸 표시는 스킬 구성·자동 설정이 바뀔 때만 다시
@@ -74,6 +83,40 @@ export function touchAimTick() {
     dash._cd = left;
   }
 }
+/** 3D 숄더뷰: 스킬 버튼을 누른 채 끌어 직접 조준 (누르는 동안엔 조준만, 떼면 시전) */
+export function directAimAt(clientX, clientY, slot) {
+  const id = G.char?.skills?.[slot];
+  const r = G.renderer?.aimFromScreen?.(clientX, clientY, id);
+  if (r) { G.touchTarget = { x: r.x, y: r.y }; G.touchDirect = true; }
+  return r;
+}
+
+// 스킬 드래그 조준 배율.
+//  예전에는 손가락이 있는 '그 자리'를 그대로 조준점으로 삼았다. 그래서 버튼을 누른 순간
+//  조준이 그 위치로 훅 튀고, 조금만 움직여도 사거리 끝까지 갔다.
+//  이제는 누른 자리를 기준점으로 두고, 움직인 거리에 비례해 조준점을 옮긴다.
+//   · 가까이 움직이면 조금씩(정밀 조준), 멀리 움직이면 크게
+//   · 화면 중앙에서 그만큼 떨어진 지점을 조준하므로 카메라 정면 기준으로 자연스럽다
+const AIM_DRAG = 2.0;    // 손가락 이동 px → 조준 이동 px 배율
+const AIM_MAX = 200;     // 최대 이동(px). 이 이상은 더 안 움직여 손이 화면 밖으로 나가지 않음
+
+/** 드래그 시작: 누른 위치를 기준으로, 지금 조준점(화면 중앙) 방향을 잡아 둔다 */
+export function aimDragStart(clientX, clientY) {
+  const cv = G.renderer?.cv;
+  if (!cv) return null;
+  const r = cv.getBoundingClientRect();
+  return { ox: clientX, oy: clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+}
+
+/** 드래그 중/끝: 기준점에서 움직인 만큼만 조준점을 옮긴다 */
+export function aimDragMove(drag, clientX, clientY, slot) {
+  if (!drag) return null;
+  let dx = (clientX - drag.ox) * AIM_DRAG, dy = (clientY - drag.oy) * AIM_DRAG;
+  const l = Math.hypot(dx, dy);
+  if (l > AIM_MAX) { dx = (dx / l) * AIM_MAX; dy = (dy / l) * AIM_MAX; }
+  return directAimAt(drag.cx + dx, drag.cy + dy, slot);
+}
+
 function cdLeftOf(id) { return G.me?.cds?.[id] ? Math.max(0, G.me.cds[id] / 1000 - (performance.now() / 1000 - G.meAt)) : 0; }
 
 function joystick() {
@@ -136,7 +179,9 @@ function skillButtons() {
     if (i === 0) el.classList.add("big");
     el.style.setProperty("--tx", pos[i][0] + "px");
     el.style.setProperty("--ty", pos[i][1] + "px");
-    let pid = null;
+    let pid = null, aimId = null, aimDrag = null;
+    // 누른 채 끌면 직접 조준: 손가락 위치의 바닥 지점을 조준점으로 (3D 숄더뷰). 2D는 기존 그대로.
+    const directAim = () => G.renderer?.mode === "3d" && !!G.renderer.aimFromScreen;
     el.addEventListener("pointerdown", (e) => {
       if (pid !== null) return;
       pid = e.pointerId;
@@ -144,14 +189,28 @@ function skillButtons() {
       el.classList.add("down");
       touchAimTick();
       if (i === 0) G.touchHeld.add(0);
-      tryCast(i);
+      if (directAim() && i > 0) { aimId = pid; aimDrag = aimDragStart(e.clientX, e.clientY); }
+      else tryCast(i);
       e.preventDefault(); e.stopPropagation();
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== aimId) return;
+      aimDragMove(aimDrag, e.clientX, e.clientY, i);
+      e.preventDefault();
     });
     const end = (e) => {
       if (e.pointerId !== pid) return;
       pid = null;
       el.classList.remove("down");
       if (i === 0) G.touchHeld.delete(0);
+      // 직접 조준: 손을 떼는 순간 그 지점으로 시전 (누르는 동안은 조준만)
+      if (e.pointerId === aimId) {
+        aimId = null;
+        // 손을 뗀 지점까지 반영한 최종 조준점으로 시전 (움직이지 않았으면 화면 중앙)
+        const at = aimDragMove(aimDrag, e.clientX, e.clientY, i) ?? directAimAt(e.clientX, e.clientY, i);
+        aimDrag = null;
+        tryCast(i, at ? { x: at.x, y: at.y } : undefined);
+      }
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
@@ -183,6 +242,50 @@ function dashButton(toast) {
   return btn;
 }
 
+/** 오른쪽 빈 곳을 드래그하면 카메라 회전 (3D 숄더뷰). 버튼·창 위에서는 동작하지 않는다. */
+// 회전 감도: 끄는 속도에 따라 배율을 다르게 준다.
+//  · 천천히 끌면 배율을 낮춰(0.55) 1px 단위 미세 조정이 가능
+//  · 빠르게 끌면 배율 1 → 크게 돌릴 때 손이 화면 밖으로 나가지 않음
+//  · 세로(위아래)는 0.8배로 줄여, 옆으로 돌 때 시점이 같이 흔들리지 않게
+//  (예전 고정 2.2는 모바일에서 조금만 움직여도 화면이 확 돌아 조준이 어려웠다)
+//  손가락 속도는 보통 0.05~2 px/ms, 빠르게 튕길 때 3~5 px/ms 정도다.
+const CAM_TURN = 1.25;  // 기준 배율
+const CAM_PITCH = 0.8;  // 세로 회전 비율
+const CAM_SLOW = 0.5;   // 천천히 끌 때 배율(기준값의 50%)
+const CAM_FAST = 2.5;   // 이 속도(px/ms) 이상이면 기준 배율 그대로
+
+function cameraZone() {
+  const zone = h("div", { id: "cam-zone" });
+  let id = null, lx = 0, ly = 0, moved = 0, lastAt = 0;
+  const active = () => G.renderer?.mode === "3d" && G.viewShoulder && G.renderer.rotateCamera;
+  zone.addEventListener("pointerdown", (e) => {
+    if (!active() || id !== null) return;
+    id = e.pointerId; lx = e.clientX; ly = e.clientY; moved = 0;
+    lastAt = e.timeStamp || performance.now();
+    zone.setPointerCapture(id);
+    e.preventDefault();
+  });
+  zone.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 3) {
+      const at = e.timeStamp || performance.now();
+      const dt = Math.max(4, Math.min(64, at - lastAt)); lastAt = at;
+      const speed = Math.hypot(dx, dy) / dt;              // px/ms
+      const k = CAM_TURN * (CAM_SLOW + (1 - CAM_SLOW) * Math.min(1, speed / CAM_FAST));
+      G.renderer.rotateCamera(dx * k, dy * k * CAM_PITCH, 1);
+    }
+    e.preventDefault();
+  });
+  const end = (e) => { if (e.pointerId === id) { id = null; } };
+  zone.addEventListener("pointerup", end);
+  zone.addEventListener("pointercancel", end);
+  zone.addEventListener("lostpointercapture", end);
+  addEventListener("blur", () => { id = null; });
+  return zone;
+}
+
 export function setupTouch({ openNpc, interactTarget, toast }) {
   document.body.classList.add("touch");
   G.touch = true;
@@ -191,6 +294,7 @@ export function setupTouch({ openNpc, interactTarget, toast }) {
   const ui = $("#ui");
   const [zone, base] = joystick();
   ui.prepend(zone);
+  ui.prepend(cameraZone());
   ui.append(base);
   skillButtons();
   ui.append(dashButton(toast));

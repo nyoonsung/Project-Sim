@@ -18,9 +18,31 @@ export const Q = load();
 function load() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(STORE) ?? "{}") ?? {}; } catch {}
-  return { mode: ["auto", "high", "mid", "low"].includes(o.mode) ? o.mode : "auto", lessOthers: !!o.lessOthers, level: 1, low: 0, high: 0 };
+  return {
+    mode: ["auto", "high", "mid", "low"].includes(o.mode) ? o.mode : "auto", lessOthers: !!o.lessOthers, level: 1, low: 0, high: 0,
+    // 그래픽 모드: 3d(기본) / 2d(가벼움). 실패한 기기는 2D로 기억한다(localStorage 3dFail).
+    render: o.render === "2d" ? "2d" : "3d",
+  };
 }
-function save() { try { localStorage.setItem(STORE, JSON.stringify({ mode: Q.mode, lessOthers: Q.lessOthers })); } catch {} }
+function save() { try { localStorage.setItem(STORE, JSON.stringify({ mode: Q.mode, lessOthers: Q.lessOthers, render: Q.render })); } catch {} }
+
+/** 그래픽 모드(3d/2d) 저장. setRenderMode는 main.js가 실제 렌더러를 바꾼 뒤 호출 */
+export function setRenderMode(m) {
+  Q.render = m === "2d" ? "2d" : "3d";
+  save();
+}
+/** 3D 초기화 실패·컨텍스트 손실을 이 기기에 영구 기록 (다음 접속은 2D로 시작) */
+export function markRender3dFailed() {
+  try { localStorage.setItem("abyss.gfx3dFail", "1"); } catch {}
+}
+/** 이 기기에서 3D를 쓰면 안 되는지 */
+export function render3dFailed() {
+  try { return localStorage.getItem("abyss.gfx3dFail") === "1"; } catch { return false; }
+}
+/** 사용자가 직접 2D를 고른 경우(실패 아님): 다시 3D를 시도할 수 있게 기록을 지운다 */
+export function clearRender3dFailed() {
+  try { localStorage.removeItem("abyss.gfx3dFail"); } catch {}
+}
 
 export function setMode(mode) { Q.mode = mode; Q.level = mode === "high" ? 2 : mode === "mid" ? 1 : mode === "low" ? 0 : Q.level; apply(); save(); }
 export function setLessOthers(on) { Q.lessOthers = on; apply(); save(); }

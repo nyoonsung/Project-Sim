@@ -39,6 +39,12 @@ kbd { font-family: "GalmuriMono11", "Galmuri11", monospace; font-size: 10px; pad
 /* ── 게임 화면: 640x360 캔버스를 정수배로 확대 */
 #game { background: #000; }
 #view { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; cursor: crosshair; }
+/* 3D 모드: WebGL(#view3d) + 2D 오버레이(#view2d) 두 층을 #view 위에 겹치고, #view는 입력만 받는다 */
+#view3d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #07060b; pointer-events: none; z-index: 0; }
+#view2d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; }
+body.mode3d #view { opacity: 0; }
+body.mode3d #game { background: #07060b; }
+body.mode3d #title-layer { z-index: 2; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
 #ui > #toasts, #ui > #center-msg, #ui > #topbar, #ui > #bossbar, #ui > #interact-hint, #ui > #party-frames { pointer-events: none; }
@@ -161,7 +167,7 @@ input.txt { padding: 5px 8px; background: #0e0c14; border: 1px solid var(--line2
 #dev-box { margin-top: 10px; }
 
 /* ───────── 모바일(터치) ───────── */
-#joy-zone, #joy-base, #rotate-msg { display: none; }
+#joy-zone, #joy-base, #cam-zone, #rotate-msg { display: none; }
 body.touch { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
 body.touch input, body.touch select, body.touch textarea { font-size: 16px; }
 body.touch #login { overflow-y: auto; touch-action: pan-y; align-items: start; padding: 12px 0; }
@@ -170,6 +176,8 @@ body.touch #view { cursor: default; }
 body.touch #ui { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 /* 조이스틱: 화면 왼쪽 아래 넓게 */
 body.touch #joy-zone { display: block; position: absolute; left: 0; bottom: 0; width: 46%; height: 72%; touch-action: none; }
+/* 오른쪽 빈 곳: 드래그하면 3D 카메라 회전 (버튼·창은 위에 있어 그쪽이 우선) */
+body.touch #cam-zone { display: block; position: absolute; right: 0; top: 0; width: 54%; height: 100%; touch-action: none; z-index: 0; }
 body.touch #joy-base { display: block; position: fixed; width: 104px; height: 104px; margin: -52px 0 0 -52px; border-radius: 50%; background: radial-gradient(#ffffff10, #ffffff22); border: 2px solid #ffffff40; pointer-events: none; z-index: 5; }
 body.touch #joy-base.hidden { display: none !important; }
 body.touch #joy-knob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; border-radius: 50%; background: #ffffff55; border: 2px solid #ffffffaa; transform: translate(-50%, -50%); }
