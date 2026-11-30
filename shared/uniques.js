@@ -138,10 +138,33 @@ const LIST = [
   ["ab_ophiuchus", "오피우코스의 별삼킨 뱀", "weapon", "zodiac", "#b070ff", "might"],
 ];
 
-/** 유니크 정의: id(=보스 id) → { id, name, slot, col, hi, dark, head, back, aura, flavor } */
+const ART = {
+  giant_slime:"slime-heart", skeleton_lord:"wraith-blade", goblin_chief:"war-chief-helm", ogre_king:"hide-cuirass",
+  rot_matron:"venom-sac", rot_queen:"rot-blossom", magma_golem:"magma-core", furnace_giant:"forge-pike",
+  frost_witch:"frost-tear", frost_lord:"glacier-plate", storm_harpy:"storm-plume", thunder_apostle:"thunder-lance",
+  fallen_inquisitor:"judgement-seal", fallen_archangel:"fallen-wings", clock_warden:"hourglass", machine_colossus:"gear-gauntlet",
+  abyss_maw:"abyss-fang", abyss_eye:"watching-eye", chaos_knight:"chaos-shard", dungeon_king:"dungeon-crown",
+  rift_harbinger:"rift-edge", scarlet_regent:"scarlet-robe", null_archivist:"null-codex", paradox_engine:"paradox-wheel",
+  eclipse_warden:"eclipse-crown", void_emperor:"void-mantle", abyss_watcher:"abyss-eye",
+  vb_rust_hunter:"rust-sigil", vb_erosion_lord:"erosion-plate", vb_snow_widow:"snow-veil",
+  vb_oblivion_queen:"oblivion-frost", vb_orrery_keeper:"orrery-orbit", vb_sealed_astrologer:"sealed-star",
+  vb_tide_caller:"tide-conch", vb_drowned_king:"drowned-crown", vb_mirage_twin:"mirage-prism",
+  vb_glass_sovereign:"glass-cuirass", vb_root_witch:"root-talisman", vb_slumber_titan:"ancient-bark",
+  vb_storm_herald:"storm-sigil", vb_spire_tyrant:"spire-bolt", vb_clock_mender:"clock-goggles",
+  vb_twisted_chronarch:"twisted-hand", vb_starless_shepherd:"starless-lantern", vb_night_devourer:"night-veil",
+  vb_heart_warden:"heart-helm", vb_island_heart:"island-heart",
+  tb_sarco_warden:"sarcophagus-seal", tb_tomb_keeper:"pharaoh-shroud", tb_memory_copier:"memory-folio",
+  tb_oblivion_judge:"oblivion-gavel", tb_inverse_captain:"inverse-mask", tb_memory_king:"memory-sword",
+  ab_aries:"ram-horn", ab_taurus:"bull-cuirass", ab_gemini:"twin-stars", ab_cancer:"crab-shell",
+  ab_leo:"lion-crown", ab_virgo:"wheat-star", ab_libra:"balance-scales", ab_scorpio:"scorpion-sting",
+  ab_sagittarius:"hunter-star", ab_capricorn:"sea-goat", ab_aquarius:"life-vial", ab_pisces:"twin-fish",
+  ab_ophiuchus:"serpent-star",
+};
+
+/** 유니크 정의: 보스의 이름·색·상징 문양을 아이콘과 장착 외형이 함께 사용한다. */
 export const UNIQUES = Object.fromEntries(LIST.map(([id, name, slot, th, col, flavor]) => {
   const t = TH[th];
-  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: t[3], back: t[4], aura: t[5], flavor: flavor ?? t[6] }];
+  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: t[3], back: t[4], aura: t[5], flavor: flavor ?? t[6], art: ART[id] ?? (th + "-" + slot) }];
 }));
 
 /** 서명 능력치: 깊이에 따라 커진다 */
@@ -158,15 +181,24 @@ export const flavorName = (def) => FLAVOR[def?.flavor]?.desc ?? "";
  * ids: 장착한 유니크 보스 id 목록 → { tint?, acc: [[종류, 색]], weapon?: {col, hi, dark}, shield?: {col, hi, dark} }
  */
 export function uniqueSkin(ids) {
-  const out = { acc: [] };
+  const out = { acc: [], gear: [] };
   for (const id of ids ?? []) {
     const d = UNIQUES[id];
     if (!d) continue;
-    if (d.slot === "weapon") out.weapon = { col: d.col, hi: d.hi, dark: d.dark };
-    else if (d.slot === "offhand") { out.shield = { col: d.col, hi: d.hi, dark: d.dark }; out.acc.push(["runes", d.col]); }
-    else if (d.slot === "helmet") out.acc.push([d.head, d.head === "crown" ? d.hi : d.col]); // 왕관은 밝은 색이 잘 보인다
-    else if (d.slot === "armor") { out.tint = { m: mix(d.col, "#ffffff", 0.35), s: d.dark }; out.acc.push([d.back, d.back === "wings" ? d.col : d.dark]); }
-    else if (d.slot === "trinket") { out.acc.push([d.aura, d.col]); }
+    const piece = {
+      id: d.id, name: d.name, slot: d.slot, art: d.art, theme: d.theme,
+      col: d.col, hi: d.hi, dark: d.dark, head: d.head, back: d.back, aura: d.aura,
+    };
+    out.gear.push(piece);
+    if (d.slot === "weapon") out.weapon = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
+    else if (d.slot === "offhand") {
+      out.shield = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
+      out.acc.push(["runes", d.col]);
+    } else if (d.slot === "helmet") out.acc.push([d.head, d.head === "crown" ? d.hi : d.col]);
+    else if (d.slot === "armor") {
+      out.tint = { m: mix(d.col, "#ffffff", 0.28), s: d.dark };
+      out.acc.push([d.back, d.back === "wings" ? d.col : d.dark]);
+    } else if (d.slot === "trinket") out.acc.push([d.aura, d.col]);
   }
   return out;
 }
