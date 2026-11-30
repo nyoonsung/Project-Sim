@@ -33,48 +33,66 @@ function enemyAhead(me, dir, deg, range = 320) {
   return best;
 }
 /** 매 프레임: 조준점(마우스 대신) = 가장 가까운 적, 없으면 이동하던 방향 */
+// 적 탐색은 11Hz 정도로 제한하고 조준 좌표는 매 프레임 최신 적 위치를 읽는다.
+let cachedAimTarget = null, cachedAimAt = -Infinity;
+let cachedSkillKey = "", cachedSkillCheckAt = -Infinity, dashUiAt = -Infinity;
 export function touchAimTick() {
   const me = G.ents.get(G.you);
   if (!me) return;
+  const now = performance.now(), nowSec = now / 1000;
   const [mx, my] = moveDir();
-  if (Math.hypot(mx, my) > 0.2) { const l = Math.hypot(mx, my); lastDir = [mx / l, my / l]; }
-  // 스킬 조준점(가장 가까운 적)과 캐릭터가 보는 방향을 분리:
-  //  움직이는 중에는 이동 방향을 보고, 공격한 직후(0.5초)나 멈춰 서서 적이 있으면 적을 봄
   const moving = Math.hypot(mx, my) > 0.2;
-  // 움직이는 중엔 조이스틱 방향 앞쪽(±75°)의 적만 노림 → 가고 싶은 방향으로 공격·스킬이 나감. 멈추면 가장 가까운 적
-  const t = moving ? enemyAhead(me, lastDir, 75) : nearestEnemy();
+  if (moving) { const l = Math.hypot(mx, my); lastDir = [mx / l, my / l]; }
+
+  // 방향이 바뀐 직후에도 조준이 지나치게 늦지 않도록 짧은 간격으로 재탐색한다.
+  if (cachedAimTarget && (cachedAimTarget.dead || !G.ents.has(cachedAimTarget.id))) cachedAimAt = -Infinity;
+  if (now - cachedAimAt >= 90) {
+    cachedAimTarget = moving ? enemyAhead(me, lastDir, 75) : nearestEnemy();
+    cachedAimAt = now;
+  }
+  const t = cachedAimTarget;
   const ahead = { x: me.rx + lastDir[0] * 80, y: me.ry + lastDir[1] * 80 };
   G.touchTarget = t ? { x: t.rx, y: t.ry } : ahead;
   G.touchAhead = ahead; G.touchMoving = moving;
-  const faceTarget = t && (!moving || performance.now() / 1000 < (G.faceTargetUntil ?? 0));
+  const faceTarget = t && (!moving || nowSec < (G.faceTargetUntil ?? 0));
   const f = faceTarget ? G.touchTarget : ahead;
   G.mouse.wx = f.x; G.mouse.wy = f.y;
-  // 대시가 들어 있는 칸은 원호에서 숨김(오른쪽 대시 버튼으로 사용), 자동 사용 표시
-  const skills = G.char?.skills ?? [];
-  // 칸 표시는 스킬 구성·자동 설정이 바뀔 때만 다시
-  const key = skills.join(",") + "|" + [...G.autoSkills].join(",");
-  if (key !== touchAimTick._k) {
-    touchAimTick._k = key;
-    [...$("#skillbar").children].forEach((el, i) => {
-      el.classList.toggle("is-dash", skills[i] === "c_dash");
-      el.classList.toggle("auto", !!skills[i] && G.autoSkills.has(skills[i]));
-    });
+
+  // 스킬 구성·자동 설정은 4Hz로 확인해 매 프레임 배열과 문자열을 만들지 않는다.
+  if (now - cachedSkillCheckAt >= 250) {
+    cachedSkillCheckAt = now;
+    const skills = G.char?.skills ?? [];
+    const key = skills.join(",") + "|" + [...G.autoSkills].join(",");
+    if (key !== cachedSkillKey) {
+      cachedSkillKey = key;
+      [...$("#skillbar").children].forEach((el, i) => {
+        el.classList.toggle("is-dash", skills[i] === "c_dash");
+        el.classList.toggle("auto", !!skills[i] && G.autoSkills.has(skills[i]));
+      });
+    }
   }
-  const dash = $("#dash-btn");
-  if (dash) {
-    const i = skills.indexOf("c_dash");
-    if (dash._off !== i < 0) { dash._off = i < 0; dash.classList.toggle("off", i < 0); }
-    const left = i >= 0 ? cdLeftOf("c_dash") : 0;
-    const txt = left > 0.3 ? left.toFixed(1) : "", cdt = dash.querySelector(".cdt");
-    if (cdt._t !== txt) { cdt._t = txt; cdt.textContent = txt; }
-    const total = SKILLS.c_dash.cd;
-    const p = (Math.round(Math.min(1, left / total) * 60) / 60).toFixed(3);
-    if (dash._p !== p) { dash._p = p; dash.style.setProperty("--p", p); }
-    if (dash._cd > 0.15 && left <= 0.02) { retrigger(dash, "ready"); }
-    dash._cd = left;
+
+  // 대시 버튼의 텍스트·쿨타임 마스크는 20Hz로 갱신해 모바일 DOM 쓰기를 줄인다.
+  if (now - dashUiAt >= 50) {
+    dashUiAt = now;
+    const dash = $("#dash-btn");
+    if (dash) {
+      const i = (G.char?.skills ?? []).indexOf("c_dash");
+      if (dash._off !== (i < 0)) { dash._off = i < 0; dash.classList.toggle("off", i < 0); }
+      const left = i >= 0 ? cdLeftOf("c_dash", now) : 0;
+      const txt = left > 0.3 ? left.toFixed(1) : "", cdt = dash.querySelector(".cdt");
+      if (cdt._t !== txt) { cdt._t = txt; cdt.textContent = txt; }
+      const total = SKILLS.c_dash.cd;
+      const p = (Math.round(Math.min(1, left / total) * 60) / 60).toFixed(3);
+      if (dash._p !== p) { dash._p = p; dash.style.setProperty("--p", p); }
+      if (dash._cd > 0.15 && left <= 0.02) { retrigger(dash, "ready"); }
+      dash._cd = left;
+    }
   }
 }
-function cdLeftOf(id) { return G.me?.cds?.[id] ? Math.max(0, G.me.cds[id] / 1000 - (performance.now() / 1000 - G.meAt)) : 0; }
+function cdLeftOf(id, nowMs = performance.now()) {
+  return G.me?.cds?.[id] ? Math.max(0, G.me.cds[id] / 1000 - (nowMs / 1000 - G.meAt)) : 0;
+}
 
 function joystick() {
   const zone = h("div", { id: "joy-zone" });

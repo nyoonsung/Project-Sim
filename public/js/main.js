@@ -239,7 +239,8 @@ function resize() {
   if (scrollY || scrollX) scrollTo(0, 0); // 입력창 때문에 페이지가 밀려 올라간 채로 남지 않게
   if (portrait) {
     // 세로: 폭 400 기준으로 위 메뉴(66px) 아래 화면 끝까지 게임 화면, 캐릭터는 위쪽 40% 지점
-    const top = 66, scale = W / 400, vh = Math.round((H - top) / scale);
+    const safeTop = Number.parseFloat(getComputedStyle($("#ui")).paddingTop) || 0;
+    const top = 66 + safeTop, scale = W / 400, vh = Math.max(160, Math.round((H - top) / scale));
     G.renderer?.setView(400, vh, 0.4);
     cv.style.width = W + "px"; cv.style.height = vh * scale + "px";
     G.scale = scale;
@@ -267,7 +268,7 @@ async function startGame() {
   addEventListener("resize", resize);
   globalThis.visualViewport?.addEventListener("resize", resize);
   globalThis.visualViewport?.addEventListener("scroll", () => { if (scrollY) scrollTo(0, 0); });
-  addEventListener("orientationchange", () => setTimeout(resize, 250));
+  addEventListener("orientationchange", () => { G.resetStick?.(); G.stick = [0, 0]; setTimeout(resize, 250); });
   await Promise.all([loadDT2().catch((e) => console.warn("아틀라스 로드 실패", e)), document.fonts.load("12px Galmuri11").catch(() => {})]);
   await document.fonts.load("10px Galmuri9").catch(() => {});
   document.fonts.load("14px Galmuri14").catch(() => {}); // 제목·데미지 숫자용 (기다리지 않음)

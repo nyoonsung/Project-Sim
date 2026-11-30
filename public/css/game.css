@@ -1116,3 +1116,31 @@ body.touch.portrait #buffs { max-width: calc(100vw - 110px); }
 .vol-row input[type="range"] { flex: 1; min-width: 0; accent-color: #e6c27a; height: 22px; }
 .vol-row .vol-v { width: 26px; text-align: right; color: #c9bfa6; font-variant-numeric: tabular-nums; }
 body.touch .vol-row input[type="range"] { height: 30px; }
+
+/* ───────── 모바일 추가 최적화: 작은 가로 화면의 터치 영역·노치 대응 ───────── */
+@media (max-width: 760px) and (orientation: landscape) {
+  body.touch #menu-buttons {
+    max-width: calc(100vw - 116px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding: 2px 1px;
+    overscroll-behavior-x: contain;
+  }
+  body.touch #menu-buttons::-webkit-scrollbar { display: none; }
+  body.touch #menu-buttons button {
+    flex: 0 0 34px;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+  }
+}
+body.touch #menu-buttons button,
+body.touch #potions .slot,
+body.touch #dash-btn,
+body.touch .slot.tb { touch-action: manipulation; }
+body.touch #joy-zone,
+body.touch .slot.tb,
+body.touch #dash-btn { touch-action: none; }
+body.touch #game,
+body.touch #ui { height: var(--vh, 100dvh); }
