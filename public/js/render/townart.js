@@ -211,31 +211,55 @@ export function drawTownObject(ctx, o, x, y, t) {
 }
 
 /** 줄 전구 (사람 머리 위에 걸려 있어 y 정렬 뒤에 그림) */
-export function drawStrings(ctx, cx, cy, t) {
+let stringSource = null;
+let stringGeometry = [];
+function prepareStringGeometry() {
+  if (stringSource === G.objects) return;
+  stringSource = G.objects;
+  stringGeometry = [];
   for (const o of G.objects) {
     if (o.kind !== "lights") continue;
-    let k = 0;
+    const segments = [];
     for (let i = 0; i + 1 < o.pts.length; i++) {
       const [x0, y0] = o.pts[i], [x1, y1] = o.pts[i + 1];
-      const ax = x0 - cx, ay = y0 - 46 - cy, bx = x1 - cx, by = y1 - 46 - cy;
+      const len = Math.hypot(x1 - x0, y1 - y0), sag = Math.min(26, len * 0.12);
+      const n = Math.max(3, Math.floor(len / 16));
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - 46 + sag * 2;
+      const bulbs = [];
+      for (let j = 1; j < n; j++) {
+        const u = j / n, v = 1 - u;
+        const px = v * v * x0 + 2 * u * v * cx + u * u * x1;
+        const py = v * v * (y0 - 46) + 2 * u * v * cy + u * u * (y1 - 46);
+        bulbs.push({ x: px, y: py, j });
+      }
+      segments.push({ x0, y0: y0 - 46, x1, y1: y1 - 46, cx, cy, bulbs, index: i });
+    }
+    stringGeometry.push({ originX: o.pts[0]?.[0] ?? 0, originY: o.pts[0]?.[1] ?? 0, segments });
+  }
+}
+export function drawStrings(ctx, cx, cy, t) {
+  prepareStringGeometry();
+  for (const line of stringGeometry) {
+    let k = 0;
+    for (const seg of line.segments) {
+      const ax = seg.x0 - cx, ay = seg.y0 - cy, bx = seg.x1 - cx, by = seg.y1 - cy;
       if (Math.max(ax, bx) < -40 || Math.min(ax, bx) > 680 || Math.max(ay, by) < -60 || Math.min(ay, by) > 420) { k += 10; continue; }
-      const len = Math.hypot(bx - ax, by - ay), sag = Math.min(26, len * 0.12);
       ctx.strokeStyle = "rgba(20,14,24,0.9)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + sag * 2, bx, by); ctx.stroke();
-      const n = Math.max(3, Math.floor(len / 16));
-      for (let j = 1; j < n; j++, k++) {
-        const u = j / n;
-        const px = (1 - u) * (1 - u) * ax + 2 * u * (1 - u) * ((ax + bx) / 2) + u * u * bx;
-        const py = (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * ((ay + by) / 2 + sag * 2) + u * u * by;
-        const col = BULBS[(k + i) % BULBS.length];
-        const tw = 0.7 + 0.3 * Math.sin(t * 3 + k * 1.7);
+      ctx.quadraticCurveTo(seg.cx - cx, seg.cy - cy, bx, by); ctx.stroke();
+      for (const bulb of seg.bulbs) {
+        const phase = k + bulb.j - 1;
+        const col = BULBS[(phase + seg.index) % BULBS.length];
+        const px = bulb.x - cx, py = bulb.y - cy;
+        const tw = 0.7 + 0.3 * Math.sin(t * 3 + phase * 1.7);
         ctx.fillStyle = col; ctx.globalAlpha = tw;
         ctx.fillRect(Math.round(px) - 1, Math.round(py), 3, 4);
-        ctx.fillStyle = "#ffffff"; ctx.globalAlpha = tw * 0.8; ctx.fillRect(Math.round(px), Math.round(py) + 1, 1, 1);
+        ctx.fillStyle = "#ffffff"; ctx.globalAlpha = tw * 0.8;
+        ctx.fillRect(Math.round(px), Math.round(py) + 1, 1, 1);
         ctx.globalAlpha = 1;
-        if (j % 2 === 0) addGlow(px + cx, py + cy, 30, col, 0.45 * tw, "bulb|"+o.pts[0][0]+","+o.pts[0][1]+","+k);
+        if (bulb.j % 2 === 0) addGlow(bulb.x, bulb.y, 30, col, 0.45 * tw, "bulb|" + line.originX + "," + line.originY + "," + phase);
       }
+      k += seg.bulbs.length;
     }
   }
 }

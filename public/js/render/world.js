@@ -235,6 +235,7 @@ export class Renderer {
     this.visibleEntities = [];
     this.visiblePlayers = [];
     this.visibleObjects = [];
+    this.visibleLoot = [];
     this.lightPs = [];
     this.lightDists = [];
   }
@@ -328,13 +329,18 @@ export class Renderer {
     G.shake = Math.max(0, G.shake - dt * 18);
     const cx = Math.round(G.cam.x + sx + (G.camKick?.x ?? 0)), cy = Math.round(G.cam.y + sy + (G.camKick?.y ?? 0));
     const rt = netClock.renderTime(dt, t);
-    const visible = this.visibleEntities, players = this.visiblePlayers, objects = this.visibleObjects;
-    visible.length = 0; players.length = 0; objects.length = 0;
+    const visible = this.visibleEntities, players = this.visiblePlayers, objects = this.visibleObjects, loot = this.visibleLoot;
+    visible.length = 0; players.length = 0; objects.length = 0; loot.length = 0;
     let crowd = 0;
     // Keep nearby large-object lights available without rescanning every map object later in this frame.
     for (const o of G.objects) {
       const x = o.x - cx, y = o.y - cy;
       if (x > -240 && y > -240 && x < VW + 240 && y < VH + 360) objects.push(o);
+    }
+    // Ground loot is shared by sprite and lighting passes; collect nearby drops once.
+    for (const l of G.loot.values()) {
+      const x = l.x - cx, y = l.y - cy;
+      if (x > -110 && y > -120 && x < VW + 110 && y < VH + 110) loot.push(l);
     }
     for (const e of G.ents.values()) {
       if (e.id !== G.you) {
@@ -439,7 +445,7 @@ export class Renderer {
   // 바닥 아이템: 실제 아이템 그림 + 등급 색 빛기둥·테두리 (예전 파란 점 대신)
   drawLoot(ctx, cx, cy, t) {
     const RANK = { 일반: 0, 희귀: 1, 영웅: 2, 전설: 3, 신화: 4 };
-    for (const l of G.loot.values()) {
+    for (const l of this.visibleLoot) {
       const x = Math.round(l.x - cx), y = Math.round(l.y - cy);
       if (x < -40 || y < -60 || x > VW + 40 || y > VH + 40) continue;
       const col = l.s === "cons" ? "#ff6a7a" : RARITY_COLOR[l.r] ?? "#ccc";
@@ -491,6 +497,8 @@ export class Renderer {
     for (const z of G.zones.values()) {
       let x = z.x, y = z.y;
       if (z.fol) { const f = G.ents.get(z.fol); if (f) { x = f.rx; y = f.ry; } }
+      const sx = x - cx, sy = y - cy, margin = z.r + 12;
+      if (sx + margin < 0 || sy + margin < 0 || sx - margin > VW || sy - margin > VH) continue;
       const zAlly = isAllyFx(z);
       ctx.strokeStyle = zAlly ? "rgba(120,220,255,0.55)" : "rgba(180,60,255,0.6)";
       ctx.fillStyle = zAlly ? "rgba(120,220,255,0.07)" : "rgba(160,40,200,0.12)";
@@ -508,6 +516,8 @@ export class Renderer {
       const fill = ally ? "rgba(120,220,255,0.10)" : s.gh === 1 ? "rgba(160,80,255,0.2)" : s.gh === 2 ? "rgba(255,150,40,0.2)" : "rgba(255,40,40,0.22)";
       const prog = ally ? "rgba(120,220,255,0.18)" : s.gh === 1 ? "rgba(180,100,255,0.4)" : s.gh === 2 ? "rgba(255,160,50,0.4)" : "rgba(255,70,40,0.42)";
       const x = s.x - cx, y = s.y - cy;
+      const bound = Math.max(s.r ?? 0, s.r2 ?? 0, s.l ?? 0, s.w ?? 0, 40);
+      if (x + bound < 0 || y + bound < 0 || x - bound > VW || y - bound > VH) continue;
       ctx.lineWidth = 1;
       ctx.strokeStyle = edge;
       if (s.sh === "c") {
@@ -617,28 +627,37 @@ export class Renderer {
       if (age < b.at) { ctx.strokeStyle = flash(age / b.at); ctx.lineWidth = Math.max(2, b.w * 0.5); ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a0) * b.l, y + Math.sin(a0) * b.l); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 2; }
     }
     // 탄막 사전 경고: 탄이 날아갈 길(바퀴살)을 점점 진하게 + 남은 시간 숫자
-    if (G.warns?.length) G.warns = G.warns.filter((w) => {
-      const age = t - w.t0;
-      if (age > w.d) return false;
-      const k = age / w.d, x = w.x - cx, y = w.y - cy, L = 520;
-      ctx.lineWidth = 2;
-      if (w.k !== "spiral") for (let wave = 0; wave < Math.min(2, w.w); wave++) {
-        const off = (wave * Math.PI) / w.n;
-        ctx.strokeStyle = wave ? `rgba(255,200,80,${0.25 + 0.35 * k})` : `rgba(255,70,200,${0.35 + 0.5 * k})`;
-        if (k > 0.8 && Math.floor(t * 14) % 2) ctx.strokeStyle = "rgba(255,255,255,0.9)";
-        ctx.beginPath();
-        for (let i = 0; i < w.n; i++) { const a = (i / w.n) * Math.PI * 2 + off; ctx.moveTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18); ctx.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); }
-        ctx.stroke();
+    if (G.warns?.length) {
+      const warns = G.warns;
+      let kept = 0;
+      for (let wi = 0; wi < warns.length; wi++) {
+        const w = warns[wi], age = t - w.t0;
+        if (age > w.d) continue;
+        const k = age / w.d, x = w.x - cx, y = w.y - cy, L = 520;
+        ctx.lineWidth = 2;
+        if (w.k !== "spiral") for (let wave = 0; wave < Math.min(2, w.w); wave++) {
+          const off = (wave * Math.PI) / w.n;
+          ctx.strokeStyle = wave ? `rgba(255,200,80,${0.25 + 0.35 * k})` : `rgba(255,70,200,${0.35 + 0.5 * k})`;
+          if (k > 0.8 && Math.floor(t * 14) % 2) ctx.strokeStyle = "rgba(255,255,255,0.9)";
+          ctx.beginPath();
+          for (let i = 0; i < w.n; i++) {
+            const a = (i / w.n) * Math.PI * 2 + off;
+            ctx.moveTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18);
+            ctx.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L);
+          }
+          ctx.stroke();
+        }
+        ctx.strokeStyle = `rgba(255,80,200,${0.5 + 0.4 * Math.sin(t * 12)})`; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(x, y, 30 + 40 * k, (30 + 40 * k) * 0.75, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = "16px Galmuri14"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const n = Math.ceil(w.d - age);
+        ctx.fillStyle = "#000"; ctx.fillText(String(n), x + 1, y - 46 + 1);
+        ctx.fillStyle = "#ffe08a"; ctx.fillText(String(n), x, y - 46);
+        ctx.lineWidth = 2;
+        warns[kept++] = w;
       }
-      // 커지는 경고 원 + 남은 초
-      ctx.strokeStyle = `rgba(255,80,200,${0.5 + 0.4 * Math.sin(t * 12)})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(x, y, 30 + 40 * k, (30 + 40 * k) * 0.75, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.font = "16px Galmuri14"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      const n = Math.ceil(w.d - age);
-      ctx.fillStyle = "#000"; ctx.fillText(String(n), x + 1, y - 46 + 1); ctx.fillStyle = "#ffe08a"; ctx.fillText(String(n), x, y - 46);
-      ctx.lineWidth = 2;
-      return true;
-    });
+      warns.length = kept;
+    }
     // 보스 패턴 이름 + 피하는 법
     const bc = G.bossCall;
     if (bc && t - bc.t0 < (bc.hold ?? 1.6)) {
@@ -1152,7 +1171,7 @@ export class Renderer {
       if (e.k === "b") hole(e.rx - cx, e.ry - cy - 20, 160, 0.7);
       if (holes >= this.maxHoles) break;
     }
-    if (holes < this.maxHoles) for (const l of G.loot.values()) {
+    if (holes < this.maxHoles) for (const l of this.visibleLoot) {
       hole(l.x - cx, l.y - cy, 30, 0.5);
       if (holes >= this.maxHoles) break;
     }
