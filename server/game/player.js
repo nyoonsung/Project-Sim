@@ -20,7 +20,7 @@ export function newCharacter(name) {
     best: 0, checkpoint: 1, cleared: false,
     best2: 0, checkpoint2: 1, cleared2: false, abyssKeys: 0, riftCrystals: 0,
     // 2차 업데이트: 섬·베르단 던전 진행도·2차 전직·베르단 재료
-    island: "erden", verdanPass: false, firstClass: "adventurer", cls2: null,
+    island: "erden", verdanPass: false, cls2: null,
     best3: 0, checkpoint3: 1, cleared3: false, best4: 0, checkpoint4: 1, cleared4: false,
     mats: {}, sigils: {}, hearts: 0, reward250: false,
     kills: 0, deaths: 0, playtime: 0, created: Date.now(),
@@ -59,9 +59,6 @@ export function sanitizeChar(c, name) {
   out.best5 = clampInt(out.best5, 0, 65, 0); out.checkpoint5 = clampInt(out.checkpoint5, 1, 65, 1); out.cleared5 = !!out.cleared5;
   out.island = out.island === "astra" && out.astra.pass ? "astra" : out.island === "verdan" && out.verdanPass ? "verdan" : "erden";
   if (!PATHS[out.cls2] || PATHS[out.cls2].base !== out.cls || out.level < CLASS2_LEVEL) out.cls2 = null;
-  // 1차 직업은 2차 전직 뒤에도 고유 심연 무기 보상의 기준으로 영구 보존한다.
-  // 구형 세이브는 cls(기존 1차 직업) 또는 2차 경로의 base 값에서 복구한다.
-  out.firstClass = out.cls !== "adventurer" ? out.cls : (PATHS[out.cls2]?.base ?? "adventurer");
   const mats = {};
   for (const m of VMATS) mats[m.id] = clampInt(out.mats?.[m.id], 0, 999999, 0);
   out.mats = mats;

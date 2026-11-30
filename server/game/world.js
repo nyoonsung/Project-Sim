@@ -1279,7 +1279,7 @@ export class World {
     refreshStats(s.unit);
     s.unit.room?.ev({ e: "add", ...s.unit.room.describe(s.unit) });
     this.sendChar(s);
-    this.grantReward250(s);
+    this.grantReward250?.(s);
   }
   unequip(s, slot) {
     const c = s.char;
@@ -1306,7 +1306,7 @@ export class World {
     if (["전설", "신화", "심연", "유니크"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
     this.sendChar(s);
     s.notice(`${it.name ?? "아이템"}을(를) ${g.toLocaleString()}G에 팔았어요.`);
-    this.grantReward250(s);
+    this.grantReward250?.(s);
   }
   /** 일괄 판매: 잠긴 아이템과 이미 사라진 UID는 건너뜀 */
   sellMany(s, uids) {
@@ -1328,7 +1328,7 @@ export class World {
     c.gold = (Number.isFinite(c.gold) ? c.gold : 0) + gold;
     this.sendChar(s);
     s.notice(`${n}개를 ${gold.toLocaleString()}G에 팔았어요.${skipped ? ` (잠긴 ${skipped}개 제외)` : ""}`);
-    this.grantReward250(s);
+    this.grantReward250?.(s);
   }
   /** 접속자 목록 (2초에 한 번만) */
   who(s) {

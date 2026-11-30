@@ -87,9 +87,6 @@ export class Room {
     this.flowAt = 0;
     this.mobGrid = null;
     this.projectileGrid = null;
-    this.mobBucketPool = [];
-    this.projectileBucketPool = [];
-    this.mobCandidates = [];
     this.projectileCandidates = [];
     this.tickUnitBuffer = [];
     this.total = 0;
@@ -1194,29 +1191,23 @@ export class Room {
 
   // 몬스터 충돌 계산 공간 분할: 주변 셀만 검사해 군집 상황의 O(n²) 비용을 줄인다.
   rebuildMobGrid() {
-    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell);
-    const buckets = this.mobGrid?.buckets ?? new Map(), pool = this.mobBucketPool;
-    let used = 0;
-    // 이전 셀 배열을 비워 재사용한다. 매 틱 새로운 Map과 버킷 배열을 만들지 않는다.
-    for (const a of buckets.values()) { a.length = 0; pool[used++] = a; }
-    buckets.clear();
+    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = new Map();
     for (const u of this.units.values()) {
       if (u.team !== "m" || u.dead || u.type === "d") continue;
-      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell), key = cy * cols + cx;
-      let a = buckets.get(key);
-      if (!a) { a = pool[buckets.size] ?? []; a.length = 0; pool[buckets.size] = a; buckets.set(key, a); }
+      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell);
+      const key = cy * cols + cx;
+      let a = buckets.get(key); if (!a) buckets.set(key, (a = []));
       a.push(u);
     }
-    pool.length = buckets.size;
     this.mobGrid = { cell, cols, buckets, tick: this.tickN };
   }
   nearbyMobs(x, y, radius = 96) {
     const g = this.mobGrid;
     if (!g) return this.units.values();
-    const { cell, cols, buckets } = g, out = this.mobCandidates;
-    out.length = 0;
+    const { cell, cols, buckets } = g;
     const x0 = Math.floor((x - radius) / cell), x1 = Math.floor((x + radius) / cell);
     const y0 = Math.floor((y - radius) / cell), y1 = Math.floor((y + radius) / cell);
+    const out = [];
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const a = buckets.get(cy * cols + cx); if (a) for (const u of a) out.push(u);
     }
@@ -1224,19 +1215,14 @@ export class Room {
   }
   // 투사체용 공간 그리드: 플레이어·몬스터·보스·장치를 모두 넣어 전수 충돌검사를 피한다.
   rebuildProjectileGrid() {
-    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell);
-    const buckets = this.projectileGrid?.buckets ?? new Map(), pool = this.projectileBucketPool;
-    let used = 0;
-    for (const a of buckets.values()) { a.length = 0; pool[used++] = a; }
-    buckets.clear();
+    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = new Map();
     for (const u of this.units.values()) {
       if (u.dead) continue;
-      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell), key = cy * cols + cx;
-      let a = buckets.get(key);
-      if (!a) { a = pool[buckets.size] ?? []; a.length = 0; pool[buckets.size] = a; buckets.set(key, a); }
+      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell);
+      const key = cy * cols + cx;
+      let a = buckets.get(key); if (!a) buckets.set(key, (a = []));
       a.push(u);
     }
-    pool.length = buckets.size;
     this.projectileGrid = { cell, cols, buckets };
   }
   nearbyUnits(x, y, radius) {
