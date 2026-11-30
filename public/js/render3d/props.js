@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial, Group, DoubleSide, Sprite, SpriteMaterial, AdditiveBlending,
   InstancedMesh, Object3D,
 } from "/vendor/three/three.module.js";
+import { DECAL_Y, SHADOW_Y } from "./layers.js";
 import { G, dtFrame } from "./app.js";
 import { glowSprite, softShadow } from "./textures.js";
 
@@ -137,7 +138,7 @@ export class Props3D {
       mesh.renderOrder = 3;
       b.list.forEach((e, i) => {
         const sw = b.entry.cw * b.sc, sh = b.entry.ch * b.sc;
-        dummy.position.set(e.x, b.flat ? 0.025 : 0, e.z);
+        dummy.position.set(e.x, b.flat ? DECAL_Y : 0, e.z);
         dummy.rotation.set(b.flat ? -Math.PI / 2 : 0, 0, 0);
         dummy.scale.set(sw, sh, 1);
         dummy.updateMatrix();
@@ -163,7 +164,7 @@ export class Props3D {
       im.frustumCulled = false;
       im.renderOrder = 2;
       list.forEach((e, i) => {
-        dummy.position.set(e.x, 0.03, e.z);
+        dummy.position.set(e.x, SHADOW_Y, e.z);
         dummy.rotation.set(-Math.PI / 2, 0, 0);
         dummy.scale.set(sw, sd, 1);
         dummy.updateMatrix();
@@ -191,7 +192,7 @@ export class Props3D {
     mesh.rotation.x = -Math.PI / 2;
     const k = 2 / 32;                         // 16px 그림 → 2배(32px) → 월드 단위
     mesh.scale.set(cw * k, ch * k, 1);
-    mesh.position.set(x, 0.022, z);
+    mesh.position.set(x, DECAL_Y, z);
     mesh.renderOrder = 1;
     this.root.add(mesh);
     this.decals.push(mesh);
@@ -207,6 +208,37 @@ export class Props3D {
     this.glows.length = 0;
     this.decals.length = 0;
     this.items.length = 0;
+  }
+
+  /**
+   * 예고 가림 판정용: 소품이 화면에서 차지하는 사각형과 카메라 거리를 모은다.
+   *  소품은 항상 카메라를 보는 빌보드(평면)이므로, 발 위치와 윗변을 투영하면 화면 사각형이 나온다.
+   *  호출은 렌더러가 프레임마다 한 번 (예고가 있을 때만).
+   */
+  screenBoxes(project, camPos) {
+    const out = this._boxes ??= [];
+    out.length = 0;
+    const cx = camPos.x * 32, cz = camPos.z * 32;
+    for (const b of this.batches) {
+      if (!b.entry || b.flat) continue;              // 눕힌 데칼·가시 함정은 가리지 않는다
+      const sw = b.entry.cw * b.sc, sh = b.entry.ch * b.sc;
+      for (const e of b.list) {
+        // 카메라에서 멀리 있는 소품은 예고를 가릴 일이 없다 (마을 소품 150개 대비)
+        if (Math.hypot(e.x * 32 - cx, e.z * 32 - cz) > 1400) continue;
+        const foot = project(e.x * 32, e.z * 32, 0, { x: 0, y: 0, s: 1 });
+        const top = project(e.x * 32, e.z * 32, sh, { x: 0, y: 0, s: 1 });
+        if (!foot.s || !top.s) continue;
+        // 화면 세로 길이 / 월드 세로 길이 = 이 깊이의 화면 배율 → 가로도 같은 배율로 늘어난다
+        const scale = Math.abs(foot.y - top.y) / Math.max(0.001, sh);
+        const w = Math.max(4, (sw * scale) / 2);
+        out.push({
+          x0: foot.x - w, x1: foot.x + w,
+          y0: Math.min(top.y, foot.y), y1: Math.max(top.y, foot.y),
+          dist: Math.hypot(e.x * 32 - cx, e.z * 32 - cz),
+        });
+      }
+    }
+    return out;
   }
 
   update(t, camYaw) {
@@ -228,7 +260,7 @@ export class Props3D {
       }
       const sw = b.entry.cw * b.sc, sh = b.entry.ch * b.sc;
       b.list.forEach((e, i) => {
-        m.position.set(e.x, b.flat ? 0.025 : 0, e.z);
+        m.position.set(e.x, b.flat ? DECAL_Y : 0, e.z);
         m.rotation.set(b.flat ? -Math.PI / 2 : 0, b.flat ? 0 : camYaw, 0);
         m.scale.set(sw, sh, 1);
         m.updateMatrix();

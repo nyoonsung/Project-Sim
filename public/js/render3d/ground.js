@@ -9,13 +9,13 @@
 //   · base : 장판·공격 예고·조준 미리보기·룬 (일반 알파 합성)
 //   · glow : 스킬 이펙트·투사체 (가산 합성 → 2D의 'lighter'와 같은 빛 느낌)
 import { Mesh, MeshBasicMaterial, PlaneGeometry, CanvasTexture, SRGBColorSpace, LinearFilter, Group } from "/vendor/three/three.module.js";
+import { BASE_Y, GLOW_Y } from "./layers.js";
 
 const TILE = 32;
 // 카메라 주변만 그린다. 월드 1px = 텍셀 1개라 그림이 2D와 같은 해상도로 유지된다.
 // 숄더뷰는 앞쪽이 20타일 넘게 보이므로 정사각형 창을 시선 방향으로 밀어 앞쪽 예고가 잘리지 않게 한다.
 const WIN_W = 1024, WIN_H = 1024; // 월드 px (32 × 32 타일)
 const AHEAD = 352;                // 숄더뷰에서 창 중심을 시선 방향으로 미는 거리(월드 px)
-const BASE_Y = 0.06, GLOW_Y = 0.064;
 
 export class GroundLayer {
   constructor(scene) {
@@ -43,7 +43,7 @@ export class GroundLayer {
       m.rotation.x = -Math.PI / 2;
       m.scale.set(WIN_W / TILE, WIN_H / TILE, 1);
     }
-    // 마을 잔디·길 덧칠 면(높이 0.012~0.04, polygonOffset)보다 위에 둬야 묻히지 않는다
+    // 높이는 layers.js 표를 따른다 (덧칠·데칼·그림자보다 항상 위)
     this.baseMesh.position.y = BASE_Y;
     this.glowMesh.position.y = GLOW_Y;
     this.baseMesh.renderOrder = 1;

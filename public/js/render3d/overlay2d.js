@@ -154,6 +154,172 @@ export class Overlay2D {
     ctx.restore();
   }
 
+  // ── 예고가 소품에 가려질 때의 보완
+  //  바닥 예고는 3D 바닥 판에 그려지므로 나무·기둥 같은 소품 뒤에서는 가려진다.
+  //  그대로 두면 "보스 공격이 어디로 오는지"를 놓치므로, 화면에 얹는 층에 외곽선을 한 번 더 그린다.
+  //   · 적 예고: 외곽선 + 남은 시간을 항상 그린다 (소품 뒤여도 위치·타이밍을 알 수 있게)
+  //   · 예고 중심이 소품 뒤에 있으면 안쪽도 옅게 채워 한 덩어리로 보이게
+  //  판정은 화면 좌표가 아니라 월드 좌표로 한다 — 지면 원근 때문에 화면에서는 타원이어도
+  //  실제 판정은 원이므로, 겹치는 지점을 월드에서 직접 투영해 그린다.
+
+  /** 화면에 겹쳐 그리는 예고 외곽선 (소품에 가려진 부분 보완) */
+  drawTelsOverlay(t) {
+    if (!G.tels.size) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.lineJoin = "round";
+    for (const s of G.tels.values()) {
+      if (isAllyFx(s)) continue;               // 아군 장판은 가려져도 손해가 적다
+      if (!this.onScreen(s)) continue;
+      const covered = this.groundCovered(s);
+      const k = Math.min(1, (t - s.t0) / Math.max(0.05, s.d));
+      const rgb = s.gh === 1 ? "225,160,255" : s.gh === 2 ? "255,200,110" : "255,105,95";
+      ctx.setLineDash(s.gh === 1 ? [5, 4] : []);
+      ctx.lineWidth = covered ? 2 : 1.4;
+      ctx.strokeStyle = `rgba(${rgb},${covered ? 1 : 0.85})`;
+      ctx.fillStyle = `rgba(${rgb},0.20)`;
+
+      if (s.sh === "c") {
+        // 원: 월드에서 24점을 찍어 투영 (지면 원근이 그대로 반영된다)
+        const pts = this.ringPts(s.x, s.y, s.r, 24);
+        if (covered) this.fillPoly(pts, true);
+        this.poly(pts, true);
+        // 남은 시간: 같은 방식으로 줄어드는 원
+        if (k > 0.02) {
+          ctx.setLineDash([]); ctx.lineWidth = 1;
+          ctx.strokeStyle = `rgba(${rgb},0.5)`;
+          this.poly(this.ringPts(s.x, s.y, s.r * k, 24), true);
+        }
+      } else if (s.sh === "ring") {
+        this.poly(this.ringPts(s.x, s.y, s.r2, 24), true);
+        this.poly(this.ringPts(s.x, s.y, s.r, 24), true);
+      } else if (s.sh === "cone") {
+        const pts = this.arcPts(s.x, s.y, s.r, s.a, s.arc);
+        if (covered) this.fillPoly(pts, true);
+        this.poly(pts, true);
+      } else if (s.sh === "r") {
+        const pts = this.rectPts(s.x, s.y, s.l, s.w, s.a);
+        if (covered) this.fillPoly(pts, true);
+        this.poly(pts, true);
+      } else if (s.sh === "flood") {
+        ctx.setLineDash([5, 3]);
+        for (const [px, py, pr] of s.pts ?? []) this.poly(this.ringPts(px, py, pr, 16), true);
+        ctx.setLineDash([]);
+      }
+      if (s.g) {
+        // 위험 표시: 예고 가장자리 위쪽에 작은 삼각형 (화면 좌표)
+        const p = this.p(s.x, s.y - (s.r ?? 40) - 6);
+        if (p.s) this.warnMark(p.x, p.y, rgb);
+      }
+    }
+    ctx.restore();
+  }
+
+  /** 예고가 화면 근처에 있는지 (멀리 있으면 그리지 않는다) */
+  onScreen(s) {
+    const r = (s.r2 ?? s.l ?? s.r ?? 0) + 16;
+    const p = this.p(s.x, s.y);
+    if (!p.s) return false;
+    const m = r * Math.max(0.4, this.pxPerWorld) + 24;
+    return p.x > -m && p.x < this.W + m && p.y > -m && p.y < this.H + m;
+  }
+
+  /** 월드 원 → 화면 점 배열 */
+  ringPts(cx, cy, r, n = 24) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const p = this.p(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      out.push(p.x, p.y, p.s);
+    }
+    return out;
+  }
+
+  /** 월드 부채꼴(cone) → 화면 점 배열 (중심 포함) */
+  arcPts(cx, cy, r, a0, arcDeg, n = 14) {
+    const half = (arcDeg * Math.PI) / 360;
+    const out = [];
+    const c = this.p(cx, cy); out.push(c.x, c.y, c.s);
+    for (let i = 0; i <= n; i++) {
+      const a = a0 - half + (2 * half * i) / n;
+      const p = this.p(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      out.push(p.x, p.y, p.s);
+    }
+    return out;
+  }
+
+  /** 월드 사각형(직선 장판) → 화면 점 배열 */
+  rectPts(cx, cy, l, w, a) {
+    const c = Math.cos(a), sn = Math.sin(a);
+    const pts = [];
+    for (const [u, v] of [[0, -w / 2], [l, -w / 2], [l, w / 2], [0, w / 2]]) {
+      const p = this.p(cx + u * c - v * sn, cy + u * sn + v * c);
+      pts.push(p.x, p.y, p.s);
+    }
+    return pts;
+  }
+
+  /** 점 배열(평평한 [x,y,on,...])을 화면 경로로 */
+  trace(pts, close) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i += 3) {
+      if (!pts[i + 2]) continue;
+      if (i === 0) ctx.moveTo(pts[i], pts[i + 1]);
+      else ctx.lineTo(pts[i], pts[i + 1]);
+    }
+    if (close) ctx.closePath();
+  }
+
+  poly(pts, close = true) { this.trace(pts, close); this.ctx.stroke(); }
+  fillPoly(pts, close = true) { this.trace(pts, close); this.ctx.fill(); }
+
+  /** 경고 삼각형 */
+  warnMark(x, y, rgb) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x, y - 7); ctx.lineTo(x + 6, y + 4); ctx.lineTo(x - 6, y + 4); ctx.closePath();
+    ctx.fillStyle = `rgba(255,215,80,0.95)`; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = `rgba(${rgb},0.95)`; ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * 예고 중심(혹은 앞쪽 가장자리)이 소품에 가렸는지.
+   *  깊이 버퍼는 WebGL 기본 프레임버퍼에서 읽을 수 없으므로(INVALID_ENUM),
+   *  소품을 빌보드(항상 카메라를 보는 평면)로 보고 화면 사각형으로 직접 겹침을 본다.
+   *   - 지면 예고의 앞쪽(카메라 쪽) 가장자리보다 '앞에' 있는 소품이 그 지점을 덮으면 가림
+   */
+  groundCovered(s) {
+    const props = this.propBoxes;
+    if (!props || !props.length) return false;
+    const cam = this.camera;
+    if (!cam) return false;
+    const cxp = cam.position.x * 32, czp = cam.position.z * 32;   // 월드 px
+    // 예고 중심과 카메라 쪽 가장자리 두 지점을 검사한다 (중심이 소품 바로 뒤인 경우가 흔함)
+    // 예고 중심과, 카메라 쪽으로 조금 나온 지점(가장자리)을 본다
+    const r = s.sh === "r" ? Math.max(s.l * 0.5, s.w ?? 20) : (s.r ?? 30);
+    const a = Math.atan2(czp - s.y, cxp - s.x);
+    const probes = [
+      [s.x, s.y],
+      [s.x + Math.cos(a) * r * 0.6, s.y + Math.sin(a) * r * 0.6],
+    ];
+    for (const [wx, wy] of probes) {
+      const q = this.p(wx, wy, 0);
+      if (!q.s) continue;
+      const qd = Math.hypot(wx - cxp, wy - czp);
+      for (const b of props) {
+        // 소품이 예고보다 '카메라 쪽'에 있어야 가린다 (같은 거리·뒤쪽은 무시)
+        if (b.dist > qd - 6) continue;
+        if (q.x < b.x0 || q.x > b.x1 || q.y < b.y0 || q.y > b.y1) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** 바닥 스킬 미리보기: 조준 지점의 사거리·반경을 옅게 (지면 층) */
   drawAimPreviewGround(gl, t, skill) {
     const me = G.ents.get(G.you);

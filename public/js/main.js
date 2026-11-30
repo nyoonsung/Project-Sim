@@ -254,6 +254,36 @@ function resize() {
     G.scale = scale;
     return;
   }
+  // ── 3D(숄더뷰): 화면비를 그대로 따라간다.
+  //   2D처럼 16:9에 맞춰 줄이면 가로가 넓은 폰에서 좌우에 검은 띠가 크게 남는다.
+  //   HUD는 #ui가 화면에 고정돼 있어 캔버스가 늘어나도 위치가 어긋나지 않는다.
+  if (Q.render === "3d") {
+    // 세로/가로는 화면비로만 정한다 (터치 초기화 시점에 따라 G.touch가 늦게 켜져도 흔들리지 않게)
+    const tall = H > W || (globalThis.matchMedia?.("(orientation: portrait)").matches ?? false);
+    // 세로 화면은 위 메뉴(66px)를 비운다. 가로는 스킬 원호가 화면 아래에서 위로 올라와
+    // 일부만 겹치는데, 그만큼 비우면 3D 화면이 크게 줄어든다 → 전체를 쓰고 HUD를 위에 얹는다.
+    const top = tall && G.touch ? 66 : 0;
+    const bottom = 0;
+    const vh = Math.max(180, Math.round(H - top - bottom));
+    const w = Math.max(240, Math.round(W));
+    G.renderer?.setView(w, vh, tall ? 0.4 : 0.5);
+    cv.style.width = w + "px";
+    cv.style.height = vh + "px";
+    // 입력용 #view도 같은 영역·위치로 맞춘다 (3D 캔버스는 #view의 CSS 위치를 그대로 복사해 쓰므로)
+    const bcv = $("#view");
+    if (bcv) {
+      bcv.style.position = "absolute";
+      bcv.style.left = "50%";
+      bcv.style.top = (top + vh / 2) + "px";
+      bcv.style.transform = "translate(-50%, -50%)";
+      bcv.style.width = w + "px";
+      bcv.style.height = vh + "px";
+    }
+    G.renderer?.syncCss?.();
+    G.scale = 1;
+    return;
+  }
+
   G.renderer?.setView(VIEW_W, VIEW_H, 0.5);
   const s = Math.max(1, Math.floor(Math.min(W / VIEW_W, H / VIEW_H)));
   const fs = Math.min(W / VIEW_W, H / VIEW_H);

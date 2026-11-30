@@ -6,6 +6,7 @@ import {
   TorusGeometry, SphereGeometry, AdditiveBlending, DoubleSide, Vector3, Sprite, SpriteMaterial, DodecahedronGeometry,
   RepeatWrapping,
 } from "/vendor/three/three.module.js";
+import { OVERLAY_Y } from "./layers.js";
 import { T } from "/shared/constants.js";
 import { G } from "./app.js";
 import { stoneFloor, stoneWall, ground as groundTex, waterTex, emissiveTex, glowSprite, runeTex, floorDecalTex } from "./textures.js";
@@ -199,7 +200,7 @@ export class Map3D {
       const tex = k === "g" ? grassTex : pathTex;
       const mat = new MeshStandardMaterial({ map: tex, roughness: k === "g" ? 0.98 : 0.92, transparent: true, opacity: k === "g" ? 0.92 : 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       mat.userData.ownMat = true;
-      this.group.add(new Mesh(mergedQuads(tiles, 0.012), mat));
+      this.group.add(new Mesh(mergedQuads(tiles, OVERLAY_Y), mat));
     }
   }
 

@@ -336,6 +336,7 @@ export class Renderer3D {
     this.engine.placeCamera(cxw / TILE, cyw / TILE, VH, this.focusY ?? 0.5, amp > 0.05 ? Math.min(1, amp / 9) : 0, blockFn);
     const yaw = this.engine.viewYaw;
     this.overlay.project = (wx, wy, h, out) => this.engine.project(wx, wy, h, out);
+    this.overlay.camera = this.engine.camera;
     // 화면 px / 월드 px 비율은 투영으로 직접 계산 (카메라 거리·화각 반영)
     {
       const a = this.engine.project(cxw, cyw + TILE, 0, { x: 0, y: 0 }), b = this.engine.project(cxw, cyw, 0, { x: 0, y: 0 });
@@ -372,6 +373,10 @@ export class Renderer3D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
     this.overlay.drawWorldBits(t);
+    // 소품에 가린 위험 예고는 외곽선을 화면에 다시 얹어 놓친 공격이 없게 한다
+    // (가림 판정용으로 이번 프레임 소품의 화면 사각형을 모아 둔다)
+    this.overlay.propBoxes = G.tels.size ? this.props.screenBoxes(this.overlay.project, this.engine.camera.position) : null;
+    this.overlay.drawTelsOverlay(t);
     this.overlay.drawOverhead(t);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = Math.min(1, Math.max(0, this.overlay.bright ?? 0));
