@@ -46,7 +46,7 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
     room.players.set(p.id, p);
     room.units.set(p.id, p);
   }
-  room.units.set(999, { id: 999, type: "b", x: 30000, y: 30000, hp: 100, maxHp: 100, facing: 0, dead: false });
+  room.units.set(999, { id: 999, type: "b", x: 30000, y: 30000, hp: 100, maxHp: 100, facing: 0, dead: false, status: new Set() });
   room.flush();
   assert.ok(room.flushBuckets.size > 0, "crowded room builds a spatial interest index");
   for (const [id, p] of room.players) {
