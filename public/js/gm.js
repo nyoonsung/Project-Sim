@@ -193,7 +193,7 @@ async function openPlayer(id) {
     h("div", { class: "note", text: "입력한 수량만큼 기존 보유량에 더합니다. 0은 그대로 유지돼요." }),
     h("button", { class: "btn small primary", onclick: act("resources", () => ({ mats: Object.fromEntries(Object.entries(matAdds).map(([k, el]) => [k, +el.value])), sigils: Object.fromEntries(Object.entries(sigilAdds).map(([k, el]) => [k, +el.value])), hearts: +heartAdd.value })) }, "베르단 재화 지급"));
   const itemCell = (it, where) => {
-    const cv = document.createElement("canvas"); cv.width = 18; cv.height = 18; cv.getContext("2d").drawImage(itemIcon(it), 0, 0);
+    const cv = document.createElement("canvas"); cv.width = 32; cv.height = 32; cv.getContext("2d").drawImage(itemIcon(it), 0, 0);
     const el = h("div", { class: "cell r-" + it.rarity }, cv, it.enh ? h("span", { class: "enh", text: "+" + it.enh }) : null);
     tipOn(el, () => [...itemTip(it), h("div", { class: "tt-sub", text: `uid ${it.uid} · ${where} · 클릭하면 회수` })]);
     el.addEventListener("click", act("remove-item", () => ({ uid: it.uid })));
