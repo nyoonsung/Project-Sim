@@ -132,7 +132,7 @@ assert.equal(TOMB_BALANCE.monsterDamage, 0.60);
 assert.equal(TOMB_BALANCE.bossHp, 1.4);
 assert.equal(TOMB_BALANCE.bossDamage, 0.14);
 assert.equal(REGION_BOSS_STAT_MULTIPLIERS[3], 10, "베르단 제1 던전 보스 체력·공격력 ×10");
-assert.equal(REGION_BOSS_STAT_MULTIPLIERS[4], 10, "베르단 제2 던전 보스 체력·공격력 ×10");
+assert.equal(REGION_BOSS_STAT_MULTIPLIERS[4], 15, "베르단 제2 던전 보스 체력·공격력 ×15");
 assert.ok(bossStats("vb_rust_hunter", 5, 1, 3).hp > 0 && bossStats("vb_rust_hunter", 5, 1, 3).dmg > 0);
 assert.ok(bossStats("tb_memory_king", 30, 1, 4).hp > 0 && bossStats("tb_memory_king", 30, 1, 4).dmg > 0);
 assert.equal(TOMB_BOSS_PATTERN.power, 0.85);
