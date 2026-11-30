@@ -210,6 +210,7 @@ function drawWeapon(ctx, w, st) {
       ctx.fillStyle = w.skin.dark; ctx.fillRect(fx - 4, fy - 4, 8, 8);
       ctx.fillStyle = w.skin.col; ctx.fillRect(fx - 3, fy - 3, 6, 6);
       ctx.fillStyle = w.skin.hi; ctx.fillRect(fx - 2, fy - 3, 2, 2);
+      drawBossEmblem(ctx, fx, fy, w.skin, 0.5, w.t ?? 0);
       return;
     }
     ctx.fillStyle = "#e8c8a0"; ctx.fillRect(Math.round(w.hx + w.ox - 3), Math.round(w.hy + w.oy - 3), 6, 6);
@@ -298,6 +299,7 @@ function drawBow(ctx, w) {
   const ex = -4 + Math.cos(1.25) * 13, ey = Math.sin(1.25) * 13;
   ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(-pull, 0); ctx.lineTo(ex, ey); ctx.stroke();
   if (pull > 0.5) { ctx.fillStyle = "#e8e8e8"; ctx.fillRect(-pull, -1, 18, 2); ctx.fillStyle = "#c0c8d0"; ctx.fillRect(18 - pull, -2, 3, 4); }
+  if (sk) { drawBossEmblem(ctx, -4, 0, sk, 0.26, w.t ?? 0); ctx.fillStyle = sk.hi; ctx.fillRect(-5, -2, 2, 2); }
   ctx.restore();
 }
 
@@ -311,6 +313,7 @@ function drawShield(ctx, x, y, flip, sk = null, t = 0) {
     ctx.fillStyle = sk.hi; ctx.fillRect(sx + 1, sy + 1, 2, 10);
     ctx.fillStyle = sk.dark; ctx.fillRect(sx + 4, sy + 3, 2, 7); ctx.fillRect(sx + 2, sy + 5, 6, 2);
     ctx.fillStyle = sk.hi; ctx.fillRect(sx + 4, sy + 5, 2, 2);
+    drawBossEmblem(ctx, sx + 5, sy + 6, sk, 0.48, t);
     return;
   }
   ctx.fillStyle = "#1a0e06"; ctx.fillRect(sx - 1, sy - 1, 12, 16);
