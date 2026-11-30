@@ -87,6 +87,7 @@ export class PvpRoom extends Room {
     this.roundStart = now + PVP.prepTime;
     this.zoneOn = false; this.stormOn = false; this.nextSec = now + PVP.prepTime + 1;
     this.areas = []; this.zones = []; this.projectiles = [];
+    this.resetProjectileCounts();
     for (let i = 0; i < 2; i++) {
       const u = this.unitOf(i);
       if (!u || u.room !== this) continue;
@@ -180,6 +181,7 @@ export class PvpRoom extends Room {
     this.ev({ e: "msg", text: `${txt}  (${this.score[0]} : ${this.score[1]})`, kind: "rank" });
     // 판이 끝나면 공격이 더 들어가지 않게 정리
     this.areas = []; this.zones = []; this.projectiles = [];
+    this.resetProjectileCounts();
     for (let i = 0; i < 2; i++) { const u = this.unitOf(i); if (u && u.room === this) { u.inputs.length = 0; u.castQ = []; u.casting = null; u.channel = null; u.lockUntil = now + 3; this.removeDevicesOf(u); } }
     this.sendState(now);
   }

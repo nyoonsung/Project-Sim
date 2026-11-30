@@ -14,3 +14,16 @@ export function objectDepthY(o, players = []) {
   }
   return depthY;
 }
+
+
+/** Map objects are stationary during play. Sort them once, and keep only the small lighting subset. */
+export function cacheMapObjects(objects = []) {
+  const sorted = [], lights = [];
+  for (const o of objects) {
+    if (!o) continue;
+    if (o.kind === "torch" || o.kind === "campfire") lights.push(o);
+    if (o.kind !== "dummy") sorted.push(o);
+  }
+  sorted.sort((a, b) => objectDepthY(a) - objectDepthY(b));
+  return { sorted, lights };
+}

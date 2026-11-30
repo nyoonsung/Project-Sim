@@ -93,6 +93,7 @@ export class World {
     this.announcement = null;
     this.startedAt = Date.now();
     this.tickTimes = [];
+    this.tickTimeAt = 0;
     // 고정 시간 간격: 타이머가 늦게 깨어나도 실제 시간만큼 틱을 따라잡아 게임 속도·입력 처리 속도가 흔들리지 않게
     this.loop = null;
     this.startLoop();
@@ -134,16 +135,30 @@ export class World {
   tick() {
     const t0 = performance.now();
     this.clock = (this.clock ?? 0) + 1 / TICK_RATE;
-    for (const r of this.rooms.values()) {
+    const wallNow = Date.now();
+    // 빈 마을·던전·결투장은 틱/AI/스냅샷 전송을 돌릴 이유가 없다.
+    // 방 정리도 같은 순회에서 처리해 매 틱 Map 복사 두 번을 없앤다.
+    for (const [id, r] of this.rooms) {
+      if (!r.players.size) {
+        if (r.events?.length) r.events.length = 0;
+        if (!this.isTown(r) && wallNow - r.createdAt > 5000) this.rooms.delete(id);
+        continue;
+      }
       try { r.tick(); r.flush(); } catch (e) { console.error("room tick", r.id, e); }
     }
     // 30초 넘게 다시 안 들어온 끊긴 플레이어는 정리
-    if (this.tickN = (this.tickN ?? 0) + 1, this.tickN % 20 === 0) for (const s of [...this.sessions.values()]) if (s.linkdead && Date.now() - s.linkdead > 30_000) { try { this.finishClose(s); } catch (e) { console.error("finishClose", e); this.sessions.delete(s.userId); } }
+    if (this.tickN = (this.tickN ?? 0) + 1, this.tickN % 20 === 0) {
+      for (const [id, s] of this.sessions) if (s.linkdead && wallNow - s.linkdead > 30_000) {
+        try { this.finishClose(s); } catch (e) { console.error("finishClose", e); this.sessions.delete(id); }
+      }
+    }
     if (this.tickN % 20 === 10 && this.pvpQueue.size >= 2) { try { this.pvpMatchmake(); } catch (e) { console.error("matchmake", e); } }
-    for (const r of [...this.rooms.values()]) if (!this.isTown(r) && r.players.size === 0 && Date.now() - r.createdAt > 5000) this.rooms.delete(r.id);
     const dt = performance.now() - t0;
-    this.tickTimes.push(dt);
-    if (this.tickTimes.length > 100) this.tickTimes.shift();
+    if (this.tickTimes.length < 100) this.tickTimes.push(dt);
+    else {
+      this.tickTimes[this.tickTimeAt] = dt;
+      this.tickTimeAt = (this.tickTimeAt + 1) % 100;
+    }
   }
 
   // ── 접속
@@ -418,14 +433,15 @@ export class World {
   nearNpc(s, id, dist = 90) {
     const u = s.unit, r = u.room;
     if (!r) return false;
-    return r.map.objects.some((o) => o.kind === "npc" && o.id === id && Math.hypot(o.x - u.x, o.y - u.y) < dist);
+    const o = r.npcById?.get(id);
+    return !!o && Math.hypot(o.x - u.x, o.y - u.y) < dist;
   }
   inSafe(s) { return !!s.unit.room?.map.safe; }
 
   resetDummy(s) {
     const room = s.unit.room;
     if (!this.isTown(room)) return s.notice("훈련 허수아비는 마을에서만 이용할 수 있어요.");
-    const dummy = [...room.units.values()].find((u) => u.dummy);
+    const dummy = room.trainingDummy ?? [...room.units.values()].find((u) => u.dummy);
     if (!dummy) return s.notice("이 마을에는 훈련 허수아비가 없어요.");
     if (Math.hypot(dummy.x - s.unit.x, dummy.y - s.unit.y) >= 145) return s.notice("훈련 허수아비 가까이에서 G 키를 눌러 주세요.");
     dummy.dpsByPlayer?.delete(s.userId);
@@ -446,7 +462,9 @@ export class World {
       return;
     }
     const room = s.unit.room;
-    for (const o of this.sessions.values()) if (o.unit.room === room) o.send({ t: "chat", from: s.name, text: clean, kind: "say" });
+    if (!room) return;
+    const packet = { t: "chat", from: s.name, text: clean, kind: "say" };
+    for (const u of room.players.values()) u.session?.send(packet);
   }
 
   // ── 파티

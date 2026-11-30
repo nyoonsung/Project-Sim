@@ -4,7 +4,7 @@ import { titleDesign } from "/shared/titles.js";
 import { tickQuality, preset } from "../quality.js";
 import { frame as dtFrame, drawFoot as drawDTFoot } from "./dt2.js";
 import { weatherLoop } from "./fx.js";
-import { objectDepthY } from "./depth.js";
+import { objectDepthY, cacheMapObjects } from "./depth.js";
 // 수호 골렘 색: 강철 몸 + 놋쇠 기운
 const GOLEM_TINT = { m: "#c8d4e0", s: "#1a1206", sat: 0.35 };
 // 바둑판으로 이어 붙일 수 없는 한 장짜리 날씨(빛줄기): 화면에 한 번만
@@ -236,11 +236,27 @@ export class Renderer {
     this.visiblePlayers = [];
     this.visibleObjects = [];
     this.visibleLoot = [];
+    this.visibleLights = [];
+    this.sortedMapObjects = [];
+    this.lightMapObjects = [];
+    this.objectSource = null;
+    this.objectSourceLength = -1;
     this.lightPs = [];
     this.lightDists = [];
   }
 
+  syncObjectCaches() {
+    const source = G.objects ?? [];
+    if (source === this.objectSource && source.length === this.objectSourceLength) return;
+    const cached = cacheMapObjects(source);
+    this.sortedMapObjects = cached.sorted;
+    this.lightMapObjects = cached.lights;
+    this.objectSource = source;
+    this.objectSourceLength = source.length;
+  }
+
   onMap() {
+    this.syncObjectCaches();
     spawnFolk();
     this.front.clear(); this.ground.clear(); this.weather.clear(); this.zoneFx.clear();
     resetStaticGlows(); // 새 지도: 고정 빛 캐시 비우기
@@ -329,13 +345,14 @@ export class Renderer {
     G.shake = Math.max(0, G.shake - dt * 18);
     const cx = Math.round(G.cam.x + sx + (G.camKick?.x ?? 0)), cy = Math.round(G.cam.y + sy + (G.camKick?.y ?? 0));
     const rt = netClock.renderTime(dt, t);
-    const visible = this.visibleEntities, players = this.visiblePlayers, objects = this.visibleObjects, loot = this.visibleLoot;
-    visible.length = 0; players.length = 0; objects.length = 0; loot.length = 0;
+    this.syncObjectCaches();
+    const visible = this.visibleEntities, players = this.visiblePlayers, loot = this.visibleLoot, lights = this.visibleLights;
+    visible.length = 0; players.length = 0; loot.length = 0; lights.length = 0;
     let crowd = 0;
-    // Keep nearby large-object lights available without rescanning every map object later in this frame.
-    for (const o of G.objects) {
+    // Lighting only needs torches and campfires; static NPC/deco/portal objects use the map cache.
+    for (const o of this.lightMapObjects) {
       const x = o.x - cx, y = o.y - cy;
-      if (x > -240 && y > -240 && x < VW + 240 && y < VH + 360) objects.push(o);
+      if (x > -240 && y > -240 && x < VW + 240 && y < VH + 360) lights.push(o);
     }
     // Ground loot is shared by sprite and lighting passes; collect nearby drops once.
     for (const l of G.loot.values()) {
@@ -697,14 +714,35 @@ export class Renderer {
       it.y = y; it.o = o; it.e = e; it.f = f;
       list.push(it); count++;
     };
-    for (const o of this.visibleObjects) if (inView(o.x, o.y, 160)) add(objectDepthY(o, players), o);
+    // Training dummies are the only map objects whose depth changes with nearby players.
+    for (const o of G.objects) if (o.kind === "dummy" && inView(o.x, o.y, 160)) add(objectDepthY(o, players), o);
     for (const e of this.visibleEntities) if (inView(e.rx, e.ry)) add(e.ry, null, e);
     if (G.kind === "town") for (const f of folkList()) if (inView(f.x, f.y)) add(f.y, null, null, f);
+    // Only moving entities/folk/dummies need a per-frame sort.
     list.sort((a, b) => a.y - b.y);
-    for (const it of list) {
-      if (it.o) this.drawObject(ctx, it.o, cx, cy, t);
-      else if (it.f) drawFolk(ctx, it.f, cx, cy, t);
-      else this.drawEnt(ctx, it.e, cx, cy, t);
+
+    const staticObjects = this.sortedMapObjects;
+    let oi = 0;
+    const nextStatic = () => {
+      while (oi < staticObjects.length) {
+        const o = staticObjects[oi++];
+        if (inView(o.x, o.y, 160)) return o;
+      }
+      return null;
+    };
+    let object = nextStatic(), di = 0;
+    while (object || di < list.length) {
+      const dynamic = list[di];
+      // Static objects were inserted before entities in the original stable depth sort.
+      if (object && (!dynamic || objectDepthY(object, players) <= dynamic.y)) {
+        this.drawObject(ctx, object, cx, cy, t);
+        object = nextStatic();
+      } else {
+        const it = list[di++];
+        if (it.o) this.drawObject(ctx, it.o, cx, cy, t);
+        else if (it.f) drawFolk(ctx, it.f, cx, cy, t);
+        else this.drawEnt(ctx, it.e, cx, cy, t);
+      }
     }
   }
 
@@ -1156,7 +1194,7 @@ export class Renderer {
       ps[at] = e; ds[at] = d;
     }
     for (let i = 0; i < ps.length && holes < this.maxHoles; i++) hole(ps[i].rx - cx, ps[i].ry - cy - 14, z.light * 1.1);
-    if (holes < this.maxHoles) for (const o of this.visibleObjects) {
+    if (holes < this.maxHoles) for (const o of this.visibleLights) {
       if (o.kind !== "torch" && o.kind !== "campfire") continue;
       const x = o.x - cx, y = o.y - cy;
       hole(x, y - 14, (o.kind === "torch" ? 120 : 200) * (0.92 + Math.sin(t * 9 + o.x) * 0.06), 0.85);

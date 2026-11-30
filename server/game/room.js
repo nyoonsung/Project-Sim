@@ -62,6 +62,9 @@ function clearPath(map, m, t) {
 export class Room {
   constructor(world, { id, kind, floor = 0, dungeon = 1, map, partyId = null, partySize = 1 }) {
     Object.assign(this, { world, id, kind, floor, dungeon: normDungeon(dungeon), map, partyId, partySize });
+    this.portalObjects = (map.objects ?? []).filter((o) => o.kind === "portal");
+    this.npcById = new Map((map.objects ?? []).filter((o) => o.kind === "npc").map((o) => [o.id, o]));
+    this.trainingDummy = null;
     // 실제 레벨: 제1 던전은 층 그대로, 제2 던전은 102~150 (방어력·드롭 아이템 레벨·골드 계산에 사용)
     this.lvl = effLevel(Math.max(1, floor), this.dungeon);
     // 지하왕릉 11~20층: 예고 공격 지연·반복
@@ -94,6 +97,10 @@ export class Room {
     this.projectileBucketPool = [];
     this.projectileBucketUsed = 0;
     this.projectileCandidates = [];
+    this.enemyProjectileCount = 0;
+    this.enemyVoidOrbCount = 0;
+    this.projectileGridState = null;
+    this.mobGridState = null;
     this.flushBuckets = new Map();
     this.flushBucketPool = [];
     this.flushBucketUsed = 0;
@@ -134,7 +141,12 @@ export class Room {
     this.abyssOrbFxCount = (this.abyssOrbFxCount ?? 0) + 1;
     return true;
   }
-  aliveMonsters() { let n = 0; for (const u of this.units.values()) if (u.type === "m" && !u.dead && !u.dummy && u.team === "m") n++; return n + this.timers.filter((t) => t.spawn).length; }
+  aliveMonsters() {
+    let n = 0;
+    for (const u of this.units.values()) if (u.type === "m" && !u.dead && !u.dummy && u.team === "m") n++;
+    for (const t of this.timers) if (t.spawn) n++;
+    return n;
+  }
   schedule(delay, fn) {
     const timer = { at: this.now + delay, fn };
     this.timers.push(timer);
@@ -184,6 +196,7 @@ export class Room {
       dummy: true, dpsByPlayer: new Map(), dead: false,
     };
     this.units.set(d.id, d);
+    this.trainingDummy = d;
     return d;
   }
   spawnDevice(owner, kind, x, y, o) {
@@ -641,6 +654,7 @@ export class Room {
     for (const z of this.zones) if (z.team === "m") { z.until = 0; }
     for (const p of this.projectiles) if (p.team === "m") this.ev({ e: "pjx", id: p.id, x: p.x | 0, y: p.y | 0 });
     this.projectiles = this.projectiles.filter((p) => p.team !== "m");
+    this.resetProjectileCounts();
     this.exitOpen = true;
     this.schedule(2.0, () => this.collectAll()); // 보스가 떨어뜨린 아이템도 자동으로
     const isMain = !b.mid;
@@ -660,6 +674,7 @@ export class Room {
       }
     }
     this.map.objects.push(portal);
+    this.portalObjects.push(portal);
     this.ev({ e: "obj", o: portal });
     this.bossCleared = true;
     this.world.onBossCleared(this, isMain);
@@ -776,7 +791,7 @@ export class Room {
       else if (u.dummy) this.tickDummy(u, now);
     }
     // 투사체 충돌은 이동·AI가 끝난 최신 좌표로 만든 공간 그리드에서 후보만 검사한다.
-    if (this.projectiles.length) this.rebuildProjectileGrid();
+    if (this.kind === "dungeon" && this.projectiles.length && this.units.size >= 24) this.rebuildProjectileGrid();
     else this.projectileGrid = null;
     this.tickProjectiles(now);
     this.tickAreas(now);
@@ -880,38 +895,43 @@ export class Room {
     const o = d.o;
     const owner = this.units.get(d.owner);
     if (d.kind === "mine" || d.kind === "wire") {
-      for (const m of this.units.values()) {
-        if (!(foe(m, d) && m.type !== "d") || m.dead || m.fly || m.dummy) continue;
-        if (Math.hypot(m.x - d.x, m.y - d.y) < (o.trigger ?? 22) + m.r) {
-          if (d.kind === "mine") {
-            this.ev({ e: "fx", fx: "explosions/dirt-explosion", x: d.x | 0, y: d.y | 0, s: 0.5 });
-            for (const t of this.units.values()) {
-              if (!(foe(t, d) && t.type !== "d") || t.dead || Math.hypot(t.x - d.x, t.y - d.y) > o.radius + t.r) continue;
-              if (owner) dealDamage(this, owner, t, { pow: o.pow, threat: 3 }, now);
-              applyStatus(this, owner, t, { type: "slow", dur: 3, v: 0.4 }, now);
-            }
-          } else {
-            this.ev({ e: "fx", fx: "nature/root-snare", x: d.x | 0, y: d.y | 0 });
-            if (m.elite || m.boss) applyStatus(this, owner, m, { type: "slow", dur: 2, v: 0.4 }, now);
-            else applyStatus(this, owner, m, { type: "down", dur: 1.8, groggy: 15 }, now);
-            if (owner) dealDamage(this, owner, m, { pow: 0.8 }, now);
-          }
-          this.removeUnit(d);
-          return;
+      let triggered = null;
+      this.forEachDeviceEnemy(d, d.x, d.y, (o.trigger ?? 22) + 48, (m) => {
+        if (triggered || !(foe(m, d) && m.type !== "d") || m.dead || m.fly || m.dummy) return;
+        if (Math.hypot(m.x - d.x, m.y - d.y) < (o.trigger ?? 22) + m.r) triggered = m;
+      });
+      if (triggered) {
+        const m = triggered;
+        if (d.kind === "mine") {
+          this.ev({ e: "fx", fx: "explosions/dirt-explosion", x: d.x | 0, y: d.y | 0, s: 0.5 });
+          this.forEachDeviceEnemy(d, d.x, d.y, o.radius + 48, (t) => {
+            if (!(foe(t, d) && t.type !== "d") || t.dead || Math.hypot(t.x - d.x, t.y - d.y) > o.radius + t.r) return;
+            if (owner) dealDamage(this, owner, t, { pow: o.pow, threat: 3 }, now);
+            applyStatus(this, owner, t, { type: "slow", dur: 3, v: 0.4 }, now);
+          });
+        } else {
+          this.ev({ e: "fx", fx: "nature/root-snare", x: d.x | 0, y: d.y | 0 });
+          if (m.elite || m.boss) applyStatus(this, owner, m, { type: "slow", dur: 2, v: 0.4 }, now);
+          else applyStatus(this, owner, m, { type: "down", dur: 1.8, groggy: 15 }, now);
+          if (owner) dealDamage(this, owner, m, { pow: 0.8 }, now);
         }
+        this.removeUnit(d);
+        return;
       }
     } else if (d.kind === "golem" && owner) {
       // 수호 골렘 7호: 주인 근처(380 안)의 가장 가까운 적에게 걸어가서 내려찍음. 적이 없으면 주인을 따라다님
       let best = null, bd = 1e9;
-      for (const m of this.units.values()) {
-        if (!(foe(m, d) && m.type !== "d") || m.dead || m.dummy) continue;
-        if (Math.hypot(m.x - owner.x, m.y - owner.y) > 380) continue;
+      this.forEachDeviceEnemy(d, owner.x, owner.y, 428, (m) => {
+        if (!(foe(m, d) && m.type !== "d") || m.dead || m.dummy) return;
+        if (Math.hypot(m.x - owner.x, m.y - owner.y) > 380) return;
         const dist = Math.hypot(m.x - d.x, m.y - d.y);
         if (dist < bd) { bd = dist; best = m; }
-      }
+      });
       if (now >= (d.nextTaunt ?? 0)) { // 주변 적의 위협을 골렘에게 (1초마다)
         d.nextTaunt = now + 1;
-        for (const m of this.units.values()) if ((foe(m, d) && m.type !== "d") && !m.dead && !m.boss && Math.hypot(m.x - d.x, m.y - d.y) < 160) m.tauntBy = { id: d.id, until: now + 1.2 };
+        this.forEachDeviceEnemy(d, d.x, d.y, 208, (m) => {
+          if ((foe(m, d) && m.type !== "d") && !m.dead && !m.boss && Math.hypot(m.x - d.x, m.y - d.y) < 160) m.tauntBy = { id: d.id, until: now + 1.2 };
+        });
       }
       let tx, ty, stopAt;
       if (best) { tx = best.x; ty = best.y; stopAt = d.r + best.r + 8; }
@@ -934,7 +954,9 @@ export class Room {
           const x = tgt.x, y = tgt.y;
           this.ev({ e: "fx", fx: "impacts/ground-slam", x: x | 0, y: y | 0, s: 0.45 });
           if (!tgt.dead) dealDamage(this, owner, tgt, { pow: o.pow, threat: 4, p2: o.p2 }, t0);
-          for (const m of this.units.values()) if (m !== tgt && (foe(m, d) && m.type !== "d") && !m.dead && Math.hypot(m.x - x, m.y - y) <= 46 + m.r) dealDamage(this, owner, m, { pow: o.pow * 0.5, threat: 2, p2: o.p2 }, t0);
+          this.forEachDeviceEnemy(d, x, y, 94, (m) => {
+            if (m !== tgt && (foe(m, d) && m.type !== "d") && !m.dead && Math.hypot(m.x - x, m.y - y) <= 46 + m.r) dealDamage(this, owner, m, { pow: o.pow * 0.5, threat: 2, p2: o.p2 }, t0);
+          });
         });
       }
     } else if (d.kind === "pet" && owner) {
@@ -1021,17 +1043,17 @@ export class Room {
   addProjectile(p) {
     // 심연 보스의 중첩 탄막과 구형 공허 탄환이 화면·서버에 무한히 쌓이지 않게 방별 상한을 둔다.
     if (this.dungeon >= 2 && p.team === "m") {
-      const enemyCount = this.projectiles.reduce((n, q) => n + (q.team === "m"), 0);
-      if (enemyCount >= 48) return null;
-      if (p.fx === "shadow/void-orb") {
-        const orbCount = this.projectiles.reduce((n, q) => n + (q.team === "m" && q.fx === "shadow/void-orb"), 0);
-        if (orbCount >= 8) return null;
-      }
+      if (this.enemyProjectileCount >= 48) return null;
+      if (p.fx === "shadow/void-orb" && this.enemyVoidOrbCount >= 8) return null;
     }
     p.id = newUnitId();
     p.hit = new Set();
     p.travelled = 0;
     this.projectiles.push(p);
+    if (p.team === "m") {
+      this.enemyProjectileCount++;
+      if (p.fx === "shadow/void-orb") this.enemyVoidOrbCount++;
+    }
     this.ev({ e: "pj", id: p.id, x: p.x | 0, y: p.y | 0, a: Math.round(Math.atan2(p.vy, p.vx) * 1000), v: Math.round(Math.hypot(p.vx, p.vy)), r: Math.round(p.range), fx: p.fx, tm: p.team === "p" ? 1 : 0, ...(p.pvp ? { sd: p.pvp } : {}), pal: p.pal ?? null, s: p.scale ?? null });
     return p;
   }
@@ -1070,6 +1092,10 @@ export class Room {
         }
       }
       if (end) {
+        if (p.team === "m") {
+          this.enemyProjectileCount = Math.max(0, this.enemyProjectileCount - 1);
+          if (p.fx === "shadow/void-orb") this.enemyVoidOrbCount = Math.max(0, this.enemyVoidOrbCount - 1);
+        }
         p.onEnd?.(now, p);
         this.ev({ e: "pjx", id: p.id, x: p.x | 0, y: p.y | 0 });
       } else projectiles[kept++] = p;
@@ -1242,13 +1268,16 @@ export class Room {
       }
       a.push(u);
     }
-    this.mobGrid = count ? { cell, cols, buckets, tick: this.tickN } : null;
+    if (!count) { this.mobGrid = null; return; }
+    const g = this.mobGridState ?? (this.mobGridState = { cell, cols, buckets, tick: 0 });
+    g.cell = cell; g.cols = cols; g.buckets = buckets; g.tick = this.tickN;
+    this.mobGrid = g;
   }
   // AI 주변 몬스터 조회: 후보 배열을 만들지 않는다.
   forEachNearbyMob(x, y, radius, visit) {
     const g = this.mobGrid;
     if (!g) {
-      for (const u of this.units.values()) if (u.team === "m" && !u.dead && u.type !== "d") visit(u);
+      for (const u of this.units.values()) if (u.team === "m" && !u.dead && u.type !== "d" && visit(u) === false) return;
       return;
     }
     const { cell, cols, buckets } = g;
@@ -1256,7 +1285,7 @@ export class Room {
     const y0 = Math.floor((y - radius) / cell), y1 = Math.floor((y + radius) / cell);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const a = buckets.get(cy * cols + cx);
-      if (a) for (let i = 0; i < a.length; i++) visit(a[i]);
+      if (a) for (let i = 0; i < a.length; i++) if (visit(a[i]) === false) return;
     }
   }
   nearbyMobs(x, y, radius = 96) {
@@ -1280,7 +1309,9 @@ export class Room {
       }
       a.push(u);
     }
-    this.projectileGrid = { cell, cols, buckets };
+    const g = this.projectileGridState ?? (this.projectileGridState = { cell, cols, buckets });
+    g.cell = cell; g.cols = cols; g.buckets = buckets;
+    this.projectileGrid = g;
   }
   nearbyUnits(x, y, radius) {
     const g = this.projectileGrid;
@@ -1296,6 +1327,23 @@ export class Room {
     }
     return out;
   }
+  forEachDeviceEnemy(d, x, y, radius, visit) {
+    if (this.kind === "dungeon" && d.team === "p" && this.mobGrid) {
+      this.forEachNearbyMob(x, y, radius, visit);
+      return;
+    }
+    for (const u of this.units.values()) if (visit(u) === false) return;
+  }
+  resetProjectileCounts() {
+    let enemy = 0, orbs = 0;
+    for (const p of this.projectiles) if (p.team === "m") {
+      enemy++;
+      if (p.fx === "shadow/void-orb") orbs++;
+    }
+    this.enemyProjectileCount = enemy;
+    this.enemyVoidOrbCount = orbs;
+  }
+
   // ── 흐름장(길찾기): 플레이어 타일이 바뀐 경우에만 다시 계산
   /** 플레이어까지의 흐름장(BFS 거리). 몬스터가 길을 찾을 때만 필요한 만큼 계산 —
    *  플레이어가 다른 칸으로 옮겼고 마지막 계산 뒤 0.5초가 지났을 때만 다시 계산 (마을·결투장·몬스터 없는 방은 계산 0) */
@@ -1402,8 +1450,7 @@ export class Room {
     if (this.vote) this.checkVote(now);
     if (this.transition) return;
     const onTown = new Set();
-    for (const o of this.map.objects) {
-      if (o.kind !== "portal") continue;
+    for (const o of this.portalObjects) {
       if (o.id === "exit" && !this.exitOpen) continue;
       const on = alive.filter((p) => Math.hypot(p.x - o.x, p.y - o.y) < 22);
       if (!on.length) continue;

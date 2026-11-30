@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Room } from "../server/game/room.js";
 import { TILE, T } from "../shared/constants.js";
+import { cacheMapObjects } from "../public/js/render/depth.js";
 
 const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), objects: [], spawns: [], start: [TILE * 10, TILE * 10], doorsOpen: true };
 
@@ -65,6 +66,65 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
     const got = msg.e.map(e => e[0]);
     assert.deepEqual(new Set(got), new Set(expected), "spatial flush preserves the original visibility/throttle rules");
   }
+}
+
+
+
+{
+  const objects = [
+    { kind: "npc", id: "smith", x: 10, y: 120 },
+    { kind: "torch", id: "torch", x: 20, y: 60 },
+    { kind: "dummy", id: "dummy", x: 30, y: 90 },
+    { kind: "campfire", id: "fire", x: 40, y: 80 },
+    { kind: "portal", id: "portal", x: 50, y: 100 },
+  ];
+  const cached = cacheMapObjects(objects);
+  assert.deepEqual(cached.sorted.map(o => o.id), ["torch", "fire", "portal", "smith"]);
+  assert.deepEqual(cached.lights.map(o => o.id), ["torch", "fire"]);
+  assert.ok(!cached.sorted.some(o => o.kind === "dummy"), "depth-dynamic training dummy stays in the live list");
+}
+
+{
+  const mapWithObjects = {
+    ...map,
+    objects: [
+      { kind: "npc", id: "smith", x: 100, y: 100 },
+      { kind: "portal", id: "gate", x: 200, y: 200 },
+      { kind: "dummy", id: "target", x: 300, y: 300 },
+    ],
+  };
+  const room = new Room({ clock: 0 }, { id: "object-index", kind: "town", floor: 0, map: mapWithObjects });
+  assert.deepEqual(room.portalObjects.map(o => o.id), ["gate"], "portal index contains only portals");
+  assert.equal(room.npcById.get("smith"), mapWithObjects.objects[0], "NPC lookup is indexed by id");
+  assert.equal(room.trainingDummy?.dummy, true, "training dummy reference is stored once");
+}
+
+{
+  const room = new Room({ clock: 0 }, { id: "projectile-counter", kind: "dungeon", floor: 1, dungeon: 2, map });
+  let accepted = 0;
+  for (let i = 0; i < 60; i++) {
+    const p = { team: "m", fx: i < 20 ? "shadow/void-orb" : "arcane/arcane-orb", x: 100, y: 100, vx: 1, vy: 0, range: 500, r: 6, pierce: 0 };
+    if (room.addProjectile(p)) accepted++;
+  }
+  assert.equal(accepted, 48, "enemy projectile count cap remains enforced");
+  assert.equal(room.enemyProjectileCount, 48, "enemy projectile count is O(1) state");
+  assert.equal(room.enemyVoidOrbCount, 8, "void orb count cap remains enforced");
+  room.projectiles.length = 0;
+  room.resetProjectileCounts();
+  assert.equal(room.enemyProjectileCount, 0);
+  assert.equal(room.enemyVoidOrbCount, 0);
+}
+
+{
+  const room = new Room({ clock: 0 }, { id: "device-broadphase", kind: "dungeon", floor: 1, map });
+  room.mobGrid = { cell: 96, cols: 1, buckets: new Map() };
+  let queries = 0;
+  room.forEachNearbyMob = (x, y, radius, visit) => { queries++; };
+  room.units.clear();
+  const d = { id: 50, type: "d", kind: "mine", team: "p", owner: 99, x: 120, y: 130, until: 99, o: { trigger: 24, radius: 80, pow: 1 }, dead: false };
+  room.units.set(d.id, d);
+  room.tickDevice(d, 1);
+  assert.equal(queries, 1, "dungeon player device uses local monster query instead of whole-room scan");
 }
 
 console.log("ROOM / CROWD INTEREST PERFORMANCE TESTS: ALL PASS");
