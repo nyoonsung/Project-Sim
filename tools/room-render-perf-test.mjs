@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Room } from "../server/game/room.js";
 import { TILE, T } from "../shared/constants.js";
 import { cacheMapObjects } from "../public/js/render/depth.js";
+import { indexDoorCells } from "../public/js/render/door-index.js";
 
 const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), objects: [], spawns: [], start: [TILE * 10, TILE * 10], doorsOpen: true };
 
@@ -66,9 +67,29 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
     const got = msg.e.map(e => e[0]);
     assert.deepEqual(new Set(got), new Set(expected), "spatial flush preserves the original visibility/throttle rules");
   }
+
+  // 상태가 변하지 않으면 스냅샷 문자열을 재사용하고, 위치가 바뀌면 즉시 갱신한다.
+  const cachedPlayer = room.players.get(1);
+  const cachedWire = cachedPlayer._flushWire;
+  assert.equal(typeof cachedWire, "string", "first flush creates a cached wire snapshot");
+  room.tickN++;
+  room.flush();
+  assert.equal(cachedPlayer._flushWire, cachedWire, "unchanged player state reuses its wire snapshot");
+  cachedPlayer.x += 1;
+  room.tickN++;
+  room.flush();
+  assert.notEqual(cachedPlayer._flushWire, cachedWire, "position changes invalidate the cached wire snapshot");
+
 }
 
 
+
+{
+  const tiles = new Uint8Array(4 * 4);
+  tiles[1 * 4 + 2] = T.DOOR;
+  tiles[3 * 4 + 1] = T.DOOR;
+  assert.deepEqual(indexDoorCells(tiles, T.DOOR), [6, 13], "door positions are indexed once from the tile buffer");
+}
 
 {
   const objects = [

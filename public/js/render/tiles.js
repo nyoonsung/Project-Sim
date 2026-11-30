@@ -1,6 +1,7 @@
 // 타일맵 렌더링: 3/4 시점 벽(윗면+앞면), 구역 팔레트, 장식. 512px 덩어리로 미리 그려 둔다.
 import { TILE, T } from "/shared/constants.js";
 import { dtReady, frame } from "./dt2.js";
+import { indexDoorCells } from "./door-index.js";
 
 // 구역별 색 입히기 (0x72 타일: 곱할 색 m + 어두운 부분 밝히기 s)
 const ZONE_TINT = {
@@ -48,6 +49,8 @@ export class TileMap {
     this.map = map;
     this.w = map.w; this.h = map.h;
     this.tiles = Uint8Array.from(atob(map.tiles), (c) => c.charCodeAt(0));
+    // 문은 맵 로드 시 한 번만 색인한다. 프레임마다 시야 안의 모든 타일을 훑지 않는다.
+    this.doorCells = indexDoorCells(this.tiles, T.DOOR);
     this.zone = zone;
     this.town = map.kind === "town";
     // 베르단 섬 마을: 서늘한 청록빛 풀과 회청색 돌길
@@ -288,10 +291,12 @@ export class TileMap {
       if (cx < 0 || cy < 0 || cx * CHUNK >= this.w || cy * CHUNK >= this.h) continue;
       ctx.drawImage(this.chunk(cx, cy), Math.floor(cx * S - camX), Math.floor(cy * S - camY));
     }
-    // 문 (열림/닫힘)
-    for (let y = Math.floor(camY / TILE); y <= Math.floor((camY + vh) / TILE); y++) for (let x = Math.floor(camX / TILE); x <= Math.floor((camX + vw) / TILE); x++) {
-      if (this.t(x, y) !== T.DOOR) continue;
-      const px = Math.floor(x * TILE - camX), py = Math.floor(y * TILE - camY);
+    // 색인된 문만 검사하므로 빈 타일을 매 프레임 반복 조회하지 않는다.
+    for (const cell of this.doorCells) {
+      const x = cell % this.w, y = (cell / this.w) | 0;
+      const wx = x * TILE, wy = y * TILE;
+      if (wx + TILE < camX || wy + TILE < camY || wx > camX + vw || wy > camY + vh) continue;
+      const px = Math.floor(wx - camX), py = Math.floor(wy - camY);
       if (this.doorsOpen) { ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(px, py, TILE, 4); continue; }
       ctx.fillStyle = "#2a2630"; ctx.fillRect(px, py - 10, TILE, TILE + 10);
       ctx.fillStyle = "#6a6478";
