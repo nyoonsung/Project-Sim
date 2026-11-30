@@ -349,7 +349,7 @@ export class Renderer {
       }
       const x = e.rx - cx, y = e.ry - cy;
       // Covers the existing unit depth-sort margin and overhead UI.
-      if (x > -80 && y > -80 && x < VW + 80 && y < VH + 120) visible.push(e);
+      if (x > -180 && y > -180 && x < VW + 180 && y < VH + 180) visible.push(e);
       if (e.k === "p" && !e.dead) {
         if (x > -150 && y > -150 && x < VW + 150 && y < VH + 150) players.push(e);
         if (e.id !== G.you && Math.abs(x - VW / 2) < VW && Math.abs(y - VH / 2) < VH) crowd++;

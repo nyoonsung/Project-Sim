@@ -322,7 +322,10 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 직업·스킬 계열별 시그니처 연출
   for (const s of FX.specials) {
-    if (!onScreen(s.x, s.y, 260) && !onScreen(s.sx, s.sy, 260) && !onScreen(s.ex, s.ey, 260)) continue;
+    // A long segment can cross the viewport even when both endpoints are off-screen.
+    const pad = 260, minX = Math.min(s.x, s.sx, s.ex), maxX = Math.max(s.x, s.sx, s.ex);
+    const minY = Math.min(s.y, s.sy, s.ey), maxY = Math.max(s.y, s.sy, s.ey);
+    if (maxX + pad < cx || minX - pad > cx + W || maxY + pad < cy || minY - pad > cy + H) continue;
     const k = Math.max(0, Math.min(1, (t - s.t0) / s.life));
     const fade = Math.sin(Math.PI * k) * (1 - k * 0.25);
     const x = s.x - cx, y = s.y - cy, ox = s.sx - cx, oy = s.sy - cy;
