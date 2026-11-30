@@ -32,6 +32,10 @@ import { FxLayer, loadFx, preloadFx, baked_, bakedFrame, orient, prebake, prebak
 
 const now = () => performance.now() / 1000;
 const GROUND_FX = new Set(["holy/heal-aoe", "nature/toxic-puddle", "nature/poison-cloud", "arcane/rune-circle", "arcane/magic-circle-cast", "shadow/hex-sigil", "fire/fire-ring", "nature/quake", "impacts/ground-slam", "scifi/laser-grid", "nature/root-snare", "holy/sunburst", "shadow/black-hole", "arcane/portal", "fire/campfire", "shadow/shadow-flames"]);
+const FLOATER_STYLE = {
+  dmg: ["#ffffff", "14px Galmuri14"], crit: ["#ffcf3a", "bold 16px Galmuri11"], hurt: ["#ff5a5a", "14px Galmuri14"], heal: ["#6aff8a", "14px Galmuri14"],
+  dot: ["#c8a0ff", "10px Galmuri9"], absorb: ["#c8e0ff", "10px Galmuri9"], miss: ["#aaaaaa", "10px Galmuri9"], gold: ["#ffd35a", "10px Galmuri9"], status: ["#ffb0ff", "12px Galmuri11"],
+};
 const STATUS_FX = { burn: "status/burning", poison: "status/poisoned", freeze: "status/frozen", stun: "status/stunned", down: "status/stunned", slow: "status/slowed", shock: "lightning/electrified", weaken: "status/cursed", bleed: "status/bleeding", groggy: "status/stunned", root: "nature/root-snare", vitalmark: "shadow/hex-sigil", huntmark: "shadow/hex-sigil", blind: "status/confused",
   curse: "status/cursed", mark2: "shadow/hex-sigil", judged: "shadow/hex-sigil", judgebrand: "holy/halo", hawk: "shadow/hex-sigil", elemmark: "arcane/rune-circle" };
 
@@ -208,7 +212,8 @@ export class Renderer {
   }
   constructor(canvas) {
     this.cv = canvas;
-    this.ctx = canvas.getContext("2d", { alpha: false });
+    // Supported browsers can reduce input-to-display latency; unsupported ones keep the normal 2D path.
+    this.ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
     this.ctx.imageSmoothingEnabled = false;
     this.front = new FxLayer(VW, VH);
     this.ground = new FxLayer(VW, VH);
@@ -226,6 +231,12 @@ export class Renderer {
     this.drawList = [];
     this.drawPool = [];
     this.drawPlayers = [];
+    // Build screen-local lists once per frame and reuse them across render passes.
+    this.visibleEntities = [];
+    this.visiblePlayers = [];
+    this.visibleObjects = [];
+    this.lightPs = [];
+    this.lightDists = [];
   }
 
   onMap() {
@@ -298,31 +309,17 @@ export class Renderer {
     tickQuality(elapsed, this);
     const ctx = this.ctx;
     if (!G.map) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, VW, VH); return; }
-    // 위치: 나는 매 프레임 즉시 이동, 다른 유닛은 보간
+    // Set the local player and camera first, then interpolate entities while building one reusable screen-local set.
     localStep(dt);
     tickFeel(dt);
     tickSkillFx(dt);
-    const rt = netClock.renderTime(dt, t);
-    for (const e of G.ents.values()) {
-      if (e.id === G.you) { e.rx = G.local.x; e.ry = G.local.y; continue; }
-      const b = e.buf;
-      if (b.length >= 2 && rt >= b[0][0]) {
-        let i = b.length - 2;
-        while (i > 0 && b[i][0] > rt) i--;
-        const a = b[i], c = b[i + 1];
-        const k = Math.max(0, Math.min(1, (rt - a[0]) / Math.max(1e-3, c[0] - a[0])));
-        e.rx = a[1] + (c[1] - a[1]) * k; e.ry = a[2] + (c[2] - a[2]) * k;
-      } else { e.rx = e.x; e.ry = e.y; }
-    }
-    // 카메라
     const me = G.ents.get(G.you);
-    // 카메라: 캐릭터에 고정 (지도 밖은 안 보이게)
+    if (me) { me.rx = G.local.x; me.ry = G.local.y; }
     const mw = G.map.w * TILE, mh = G.map.h * TILE;
     const tx = (me?.rx ?? G.local.x) - VW / 2, ty = (me?.ry ?? G.local.y) - VH * (this.focusY ?? 0.5) - 10;
     G.cam.x = Math.round(mw <= VW ? (mw - VW) / 2 : Math.max(0, Math.min(mw - VW, tx)));
     G.cam.y = Math.round(mh <= VH ? (mh - VH) / 2 : Math.max(0, Math.min(mh - VH, ty)));
     let sx = 0, sy = 0;
-    // 화면 흔들림: 충격량^1.5 × 최대 10px, 부드러운 진동(무작위 덜덜이 대신)
     const tr = G.trauma ?? 0, amp = shakeEnabled() ? Math.max(G.shake, Math.pow(tr, 1.5) * 10) : 0;
     if (amp > 0.05) {
       sx = amp * (Math.sin(t * 63.1) * 0.6 + Math.sin(t * 29.7 + 1.3) * 0.4);
@@ -330,14 +327,37 @@ export class Renderer {
     }
     G.shake = Math.max(0, G.shake - dt * 18);
     const cx = Math.round(G.cam.x + sx + (G.camKick?.x ?? 0)), cy = Math.round(G.cam.y + sy + (G.camKick?.y ?? 0));
-    if (me) G.map.reveal(me.rx, me.ry);
-    // 군중 수를 렌더 초반에 계산해 같은 프레임부터 이펙트 제한에 반영한다.
-    {
-      let n = 0;
-      for (const e of G.ents.values()) if (e.k === "p" && e.id !== G.you && Math.abs(e.rx - cx - VW / 2) < VW && Math.abs(e.ry - cy - VH / 2) < VH) n++;
-      G.crowdN = n;
-      G.crowdK = globalThis.__crowdK = n <= 6 ? 1 : n <= 15 ? 0.5 : n <= 30 ? 0.3 : 0.15;
+    const rt = netClock.renderTime(dt, t);
+    const visible = this.visibleEntities, players = this.visiblePlayers, objects = this.visibleObjects;
+    visible.length = 0; players.length = 0; objects.length = 0;
+    let crowd = 0;
+    // Keep nearby large-object lights available without rescanning every map object later in this frame.
+    for (const o of G.objects) {
+      const x = o.x - cx, y = o.y - cy;
+      if (x > -240 && y > -240 && x < VW + 240 && y < VH + 360) objects.push(o);
     }
+    for (const e of G.ents.values()) {
+      if (e.id !== G.you) {
+        const b = e.buf;
+        if (b.length >= 2 && rt >= b[0][0]) {
+          let i = b.length - 2;
+          while (i > 0 && b[i][0] > rt) i--;
+          const a = b[i], c = b[i + 1];
+          const k = Math.max(0, Math.min(1, (rt - a[0]) / Math.max(1e-3, c[0] - a[0])));
+          e.rx = a[1] + (c[1] - a[1]) * k; e.ry = a[2] + (c[2] - a[2]) * k;
+        } else { e.rx = e.x; e.ry = e.y; }
+      }
+      const x = e.rx - cx, y = e.ry - cy;
+      // Covers the existing unit depth-sort margin and overhead UI.
+      if (x > -80 && y > -80 && x < VW + 80 && y < VH + 120) visible.push(e);
+      if (e.k === "p" && !e.dead) {
+        if (x > -150 && y > -150 && x < VW + 150 && y < VH + 150) players.push(e);
+        if (e.id !== G.you && Math.abs(x - VW / 2) < VW && Math.abs(y - VH / 2) < VH) crowd++;
+      }
+    }
+    G.crowdN = crowd;
+    G.crowdK = globalThis.__crowdK = crowd <= 6 ? 1 : crowd <= 15 ? 0.5 : crowd <= 30 ? 0.3 : 0.15;
+    if (me) G.map.reveal(me.rx, me.ry);
 
     beginGlows();
     if (G.kind === "town") tickFolk(dt);
@@ -651,15 +671,15 @@ export class Renderer {
     const list = this.drawList, pool = this.drawPool, players = this.drawPlayers;
     list.length = 0; players.length = 0;
     const inView = (x, y, m = 80) => x - cx > -m && y - cy > -m && x - cx < VW + m && y - cy < VH + m * 1.5;
-    for (const e of G.ents.values()) if (e.k === "p" && !e.dead && inView(e.rx, e.ry, 120)) players.push(e);
+    for (const e of this.visiblePlayers) if (inView(e.rx, e.ry, 120)) players.push(e);
     let count = 0;
     const add = (y, o = null, e = null, f = null) => {
       const it = pool[count] ?? (pool[count] = {});
       it.y = y; it.o = o; it.e = e; it.f = f;
       list.push(it); count++;
     };
-    for (const o of G.objects) if (inView(o.x, o.y, 160)) add(objectDepthY(o, players), o);
-    for (const e of G.ents.values()) if (inView(e.rx, e.ry)) add(e.ry, null, e);
+    for (const o of this.visibleObjects) if (inView(o.x, o.y, 160)) add(objectDepthY(o, players), o);
+    for (const e of this.visibleEntities) if (inView(e.rx, e.ry)) add(e.ry, null, e);
     if (G.kind === "town") for (const f of folkList()) if (inView(f.x, f.y)) add(f.y, null, null, f);
     list.sort((a, b) => a.y - b.y);
     for (const it of list) {
@@ -1103,12 +1123,21 @@ export class Renderer {
     // 플레이어 빛: 나 + 가까운 순서로 최대 10명 (사람이 많으면 빛이 겹쳐 차이가 안 나는데 그리기만 무거움)
     const me = G.ents.get(G.you);
     if (me && !me.dead) hole(me.rx - cx, me.ry - cy - 14, z.light * 1.6);
-    const ps = this.lightPs ?? (this.lightPs = []);
-    ps.length = 0;
-    for (const e of G.ents.values()) if (e.k === "p" && !e.dead && e !== me) { const x = e.rx - cx, y = e.ry - cy; if (x > -150 && y > -150 && x < VW + 150 && y < VH + 150) ps.push(e); }
-    if (ps.length > 10 && me) ps.sort((a, b) => Math.abs(a.rx - me.rx) + Math.abs(a.ry - me.ry) - Math.abs(b.rx - me.rx) - Math.abs(b.ry - me.ry));
-    for (let i = 0; i < ps.length && i < 10 && holes < this.maxHoles; i++) hole(ps[i].rx - cx, ps[i].ry - cy - 14, z.light * 1.1);
-    if (holes < this.maxHoles) for (const o of G.objects) {
+    // Keep only the nearest ten players with a small insertion list instead of sorting every visible player each frame.
+    const ps = this.lightPs, ds = this.lightDists;
+    ps.length = 0; ds.length = 0;
+    if (me) for (const e of this.visiblePlayers) {
+      if (e === me || e.dead) continue;
+      const d = Math.abs(e.rx - me.rx) + Math.abs(e.ry - me.ry);
+      let at = 0;
+      while (at < ds.length && ds[at] <= d) at++;
+      if (at >= 10) continue;
+      if (ps.length < 10) { ps.push(null); ds.push(0); }
+      for (let j = ps.length - 1; j > at; j--) { ps[j] = ps[j - 1]; ds[j] = ds[j - 1]; }
+      ps[at] = e; ds[at] = d;
+    }
+    for (let i = 0; i < ps.length && holes < this.maxHoles; i++) hole(ps[i].rx - cx, ps[i].ry - cy - 14, z.light * 1.1);
+    if (holes < this.maxHoles) for (const o of this.visibleObjects) {
       if (o.kind !== "torch" && o.kind !== "campfire") continue;
       const x = o.x - cx, y = o.y - cy;
       hole(x, y - 14, (o.kind === "torch" ? 120 : 200) * (0.92 + Math.sin(t * 9 + o.x) * 0.06), 0.85);
@@ -1119,7 +1148,7 @@ export class Renderer {
       hole(p.x + Math.cos(p.a) * d - cx, p.y + Math.sin(p.a) * d - cy, 60, 0.6);
       if (holes >= this.maxHoles) break;
     }
-    if (holes < this.maxHoles) for (const e of G.ents.values()) {
+    if (holes < this.maxHoles) for (const e of this.visibleEntities) {
       if (e.k === "b") hole(e.rx - cx, e.ry - cy - 20, 160, 0.7);
       if (holes >= this.maxHoles) break;
     }
@@ -1163,7 +1192,7 @@ export class Renderer {
     // 아주 붐빌 때(20명 넘게 보임): 멀리 있는 남의 이름표·칭호는 생략 (겹쳐서 읽을 수도 없고 그리기만 무거움)
     const me = G.ents.get(G.you), thin = (G.crowdN ?? 0) > 20 && me;
     const partyNames = thin && G.party?.length ? new Set(G.party.map((m) => m.name)) : null;
-    for (const e of G.ents.values()) {
+    for (const e of this.visibleEntities) {
       if (e.k === "d" || e.dead && e.k !== "p") continue;
       const info = e.info ?? {};
       if (info.m === "dummy") continue;
@@ -1216,10 +1245,8 @@ export class Renderer {
       floaters[write++] = f;
       const x = Math.round(f.x - cx), y = Math.round(f.y - cy - age * 26);
       ctx.globalAlpha = Math.min(1, (1.1 - age) * 3);
-      const style = {
-        dmg: ["#ffffff", "14px Galmuri14"], crit: ["#ffcf3a", "bold 16px Galmuri11"], hurt: ["#ff5a5a", "14px Galmuri14"], heal: ["#6aff8a", "14px Galmuri14"],
-        dot: ["#c8a0ff", "10px Galmuri9"], absorb: ["#c8e0ff", "10px Galmuri9"], miss: ["#aaaaaa", "10px Galmuri9"], gold: ["#ffd35a", "10px Galmuri9"], status: ["#ffb0ff", "12px Galmuri11"],
-      }[f.kind] ?? ["#fff", "12px Galmuri11"];
+      if (x < -48 || y < -48 || x > VW + 48 || y > VH + 48) continue;
+      const style = FLOATER_STYLE[f.kind] ?? ["#fff", "12px Galmuri11"];
       const crit = f.kind === "crit";
       const pop = age < 0.12 ? 1 + (1 - age / 0.12) * (crit ? 0.9 : 0.5) : 1;
       ctx.save(); ctx.translate(x + (f.vx ?? 0) * age, y); ctx.scale(pop, pop);
