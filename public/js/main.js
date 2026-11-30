@@ -246,6 +246,8 @@ function resize() {
   const portrait = G.touch && (H > W || (globalThis.matchMedia?.("(orientation: portrait)").matches ?? false));
   document.body.classList.toggle("portrait", portrait);
   if (scrollY || scrollX) scrollTo(0, 0); // 입력창 때문에 페이지가 밀려 올라간 채로 남지 않게
+  // 3D 가로 화면에서 붙인 위치 지정은 다른 배치(2D·세로)로 갈 때 지운다 (남으면 화면이 어긋남)
+  cv.style.position = cv.style.left = cv.style.top = cv.style.transform = "";
   if (portrait) {
     // 세로: 폭 400 기준으로 위 메뉴(66px) 아래 화면 끝까지 게임 화면, 캐릭터는 위쪽 40% 지점
     const top = 66, scale = W / 400, vh = Math.round((H - top) / scale);
@@ -257,7 +259,8 @@ function resize() {
   // ── 3D(숄더뷰): 화면비를 그대로 따라간다.
   //   2D처럼 16:9에 맞춰 줄이면 가로가 넓은 폰에서 좌우에 검은 띠가 크게 남는다.
   //   HUD는 #ui가 화면에 고정돼 있어 캔버스가 늘어나도 위치가 어긋나지 않는다.
-  if (Q.render === "3d") {
+  // (설정이 3D여도 WebGL 실패로 2D가 돌고 있으면 2D 배치를 쓴다)
+  if (G.renderer?.mode === "3d") {
     // 세로/가로는 화면비로만 정한다 (터치 초기화 시점에 따라 G.touch가 늦게 켜져도 흔들리지 않게)
     const tall = H > W || (globalThis.matchMedia?.("(orientation: portrait)").matches ?? false);
     // 세로 화면은 위 메뉴(66px)를 비운다. 가로는 스킬 원호가 화면 아래에서 위로 올라와
@@ -266,7 +269,10 @@ function resize() {
     const bottom = 0;
     const vh = Math.max(180, Math.round(H - top - bottom));
     const w = Math.max(240, Math.round(W));
-    G.renderer?.setView(w, vh, tall ? 0.4 : 0.5);
+    // 내부 해상도는 예전 화면(640×360)과 같은 픽셀 수까지만: 큰 모니터에서 GPU 부담이 몇 배로 늘지 않게
+    // (화면비는 그대로라 검은 띠는 생기지 않고, CSS로 늘려 보여 준다)
+    const k = Math.min(1, Math.sqrt((VIEW_W * VIEW_H) / (w * vh)));
+    G.renderer?.setView(Math.round(w * k), Math.round(vh * k), tall ? 0.4 : 0.5);
     cv.style.width = w + "px";
     cv.style.height = vh + "px";
     // 입력용 #view도 같은 영역·위치로 맞춘다 (3D 캔버스는 #view의 CSS 위치를 그대로 복사해 쓰므로)
