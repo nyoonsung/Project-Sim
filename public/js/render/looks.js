@@ -388,14 +388,17 @@ function drawUniqueArmorFront(ctx, item, x, y, flip, t, seed) {
   const px=(X,Y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(X),Math.round(Y),w,h);};
   const pts=(p,c)=>{ctx.fillStyle=c;ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();ctx.fill();};
   ctx.save();
-  pts([[x-9,y-39],[x-5,y-41],[x,y-39],[x+5,y-41],[x+9,y-39],[x+11,y-31],[x+7,y-26],[x+6,y-16],[x-6,y-16],[x-7,y-26],[x-11,y-31]],item.dark);
-  pts([[x-7,y-38],[x-4,y-39],[x,y-36],[x+4,y-39],[x+7,y-38],[x+9,y-31],[x+5,y-28],[x+4,y-18],[x-4,y-18],[x-5,y-28],[x-9,y-31]],item.col);
-  px(x-8,y-37,5,3,item.hi);px(x+3,y-37,5,3,item.hi);
-  px(x-4,y-29,8,2,item.dark);px(x-1,y-34,2,10,item.hi);
-  if(fam==="wing"||fam==="star"||fam==="core") drawBossEmblem(ctx,x,y-29,item,.43,t);
-  else drawBossEmblem(ctx,x,y-28,item,.34,t);
-  px(x-7,y-20,4,2,item.dark);px(x+3,y-20,4,2,item.dark);
-  ctx.globalAlpha=.45+.15*Math.sin(t*3+seed);px(x-1,y-17,2,2,item.hi);
+  // 어깨까지 덮는 보스 문장 판금: 작은 스프라이트에서도 외형 변화가 보이도록 확대.
+  pts([[x-14,y-42],[x-7,y-44],[x,y-41],[x+7,y-44],[x+14,y-42],[x+16,y-34],[x+11,y-29],[x+9,y-14],[x-9,y-14],[x-11,y-29],[x-16,y-34]],item.dark);
+  pts([[x-12,y-40],[x-7,y-41],[x,y-38],[x+7,y-41],[x+12,y-40],[x+13,y-34],[x+9,y-30],[x+7,y-17],[x-7,y-17],[x-9,y-30],[x-13,y-34]],item.col);
+  pts([[x-13,y-39],[x-7,y-42],[x-5,y-35],[x-10,y-31],[x-15,y-34]],item.hi);
+  pts([[x+13,y-39],[x+7,y-42],[x+5,y-35],[x+10,y-31],[x+15,y-34]],item.hi);
+  px(x-6,y-30,12,2,item.dark);px(x-2,y-38,4,13,item.hi);
+  if(fam==="wing"||fam==="star"||fam==="core"||fam==="crystal"||fam==="serpent") drawBossEmblem(ctx,x,y-30,item,.52,t);
+  else drawBossEmblem(ctx,x,y-29,item,.46,t);
+  px(x-10,y-20,5,2,item.dark);px(x+5,y-20,5,2,item.dark);
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-8,y-16);ctx.lineTo(x,y-13);ctx.lineTo(x+8,y-16);ctx.stroke();
+  ctx.globalAlpha=.55+.2*Math.sin(t*3+seed);px(x-1,y-14,2,2,"#ffffff");
   ctx.restore();
 }
 
@@ -403,7 +406,7 @@ function drawUniqueHelmet(ctx, item, x, y, flip, t, seed) {
   const fam=bossFamily(item.art), d=flip?-1:1;
   const px=(X,Y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(X),Math.round(Y),w,h);};
   ctx.save();
-  px(x-8,y-53,16,4,item.dark);px(x-7,y-52,14,3,item.col);px(x-6,y-53,4,1,item.hi);
+  px(x-10,y-54,20,5,item.dark);px(x-9,y-53,18,3,item.col);px(x-8,y-54,6,1,item.hi);
   if(fam==="crown"||fam==="star"){
     ctx.fillStyle=item.col;ctx.beginPath();ctx.moveTo(x-8,y-51);ctx.lineTo(x-10,y-62);ctx.lineTo(x-3,y-56);ctx.lineTo(x,y-64);ctx.lineTo(x+3,y-56);ctx.lineTo(x+10,y-62);ctx.lineTo(x+8,y-51);ctx.closePath();ctx.fill();
     px(x-8,y-52,16,2,item.hi);px(x-1,y-58,2,4,"#ffffff");
@@ -423,19 +426,21 @@ function drawUniqueHelmet(ctx, item, x, y, flip, t, seed) {
 }
 
 function drawUniqueTrinket(ctx, item, x, y, flip, t, seed) {
-  const a=t*1.35+seed, ox=Math.cos(a)*16, oy=Math.sin(a*.8)*5;
-  ctx.save();ctx.globalAlpha=.22;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y-34+oy,9,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-  ctx.strokeStyle=item.hi;ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y-34,17,a,a+Math.PI*1.45);ctx.stroke();
-  drawBossEmblem(ctx,x+ox,y-34+oy,item,.32,t);
+  const a=t*1.35+seed, ox=Math.cos(a)*19, oy=Math.sin(a*.8)*7;
+  ctx.save();ctx.globalAlpha=.28;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y-35+oy,11,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=item.dark;ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y-35,20,a,a+Math.PI*1.5);ctx.stroke();
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,y-35,19,a,a+Math.PI*1.5);ctx.stroke();
+  drawBossEmblem(ctx,x+ox,y-35+oy,item,.4,t);
   ctx.fillStyle=item.hi;ctx.fillRect(Math.round(x-ox*.45),Math.round(y-34-oy*.5),2,2);ctx.restore();
 }
 
 function drawUniqueOffhand(ctx, item, x, y, flip, t, seed) {
-  const d=flip?-1:1, a=t*1.7+seed, ox=d*15+Math.cos(a)*2, oy=-28+Math.sin(a)*4;
-  ctx.save();ctx.globalAlpha=.24;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y+oy,10,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-  ctx.strokeStyle=item.dark;ctx.lineWidth=2;ctx.strokeRect(Math.round(x+ox-6),Math.round(y+oy-8),12,16);
-  ctx.strokeStyle=item.hi;ctx.lineWidth=1;ctx.strokeRect(Math.round(x+ox-4),Math.round(y+oy-6),8,12);
-  drawBossEmblem(ctx,x+ox,y+oy,item,.3,t);ctx.restore();
+  const d=flip?-1:1, a=t*1.7+seed, ox=d*18+Math.cos(a)*3, oy=-29+Math.sin(a)*5;
+  ctx.save();ctx.globalAlpha=.3;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y+oy,12,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=item.dark;ctx.lineWidth=3;ctx.strokeRect(Math.round(x+ox-8),Math.round(y+oy-10),16,20);
+  ctx.fillStyle=item.col;ctx.fillRect(Math.round(x+ox-6),Math.round(y+oy-8),12,16);
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1.5;ctx.strokeRect(Math.round(x+ox-6),Math.round(y+oy-8),12,16);
+  drawBossEmblem(ctx,x+ox,y+oy,item,.36,t);ctx.restore();
 }
 
 function drawAcc(ctx, kind, col, x, y, flip, t, seed) {

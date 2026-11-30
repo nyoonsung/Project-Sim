@@ -4,7 +4,7 @@ import { UNIQUES, uniqueDepth, uniqueIlvl, uniqueSignature } from "./uniques.js"
 
 // 유니크(보스 전용)는 맨 뒤에 붙여 기존 등급 번호를 바꾸지 않는다
 export const RARITIES = ["일반", "희귀", "영웅", "전설", "신화", "심연", "유니크"];
-export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8", 유니크: "#ffd84d" };
+export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8", 유니크: "#f044ff" };
 export const UNIQUE_RI = 6;
 // 드롭 등급 확률(합 100). 신화는 항상 0.5%
 export const RARITY_WEIGHTS = {
@@ -308,8 +308,9 @@ export function makeItem(spec) {
     it.abyssEffects = effects;
   }
   if (ri === UNIQUE_RI) {
-    // 관리자 지정: 보스를 고르지 않았으면 같은 부위의 첫 유니크
-    const def = UNIQUES[spec.unique]?.slot === slot ? UNIQUES[spec.unique] : Object.values(UNIQUES).find((d) => d.slot === slot);
+    // 유니크는 반드시 보스 ID와 부위가 정확히 일치해야 한다.
+    const def = typeof spec.unique === "string" ? UNIQUES[spec.unique] : null;
+    if (!def || def.slot !== slot) return null;
     applyUnique(it, def, Number(spec.uDepth) || ilvl);
   }
   if (spec.ench && ENCHANTS[spec.ench]) it.ench = spec.ench;

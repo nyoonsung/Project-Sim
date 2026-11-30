@@ -23,7 +23,12 @@ const MAT_RAMP = [
   ["#fff4ff", "#ffb4f4", "#d26ee4", "#782c96"], // 공명수정
   ["#ffb0a0", "#e04444", "#8c1c26", "#480a12"], // 혈철
   ["#fffcea", "#f2e2aa", "#c2a85e", "#6a5a28"], // 영겁은
-  ["#f0f2ff", "#acb4ff", "#6a62e2", "#2e2678"], // 성운
+  ["#f0f2ff", "#acb4ff", "#6a62e2", "#2e2678"], // 심연 재료 E
+  ["#e4efe8", "#879d91", "#465c53", "#1b2825"], // 침식 흑철
+  ["#d4e7f7", "#78a9d8", "#3c659d", "#172b50"], // 봉인 아다만
+  ["#e2fff1", "#7ad9a8", "#368e70", "#123c35"], // 유리수림
+  ["#fff5c8", "#e7bd5c", "#8d8a66", "#344958"], // 폭풍시계강
+  ["#ffe2f0", "#e85c91", "#9d285e", "#3e1038"], // 혼돈 심장석
 ];
 const WOOD = ["#e8b47a", "#b07a44", "#7a4e26", "#4a2c12"];
 const GOLD = ["#fff6c0", "#ffd24a", "#d09a1c", "#7e560a"];
@@ -32,14 +37,22 @@ const STRING = ["#ffffff", "#e8e2d4", "#b8b0a0", "#7a7468"];
 const PAPER = ["#fffdf2", "#f2e8cc", "#d2c49c", "#9a8a62"];
 const CORE = ["#3a3446", "#26222e", "#18151e", "#0c0a10"];
 const GEM = { 일반: null, 희귀: ["#e6f4ff", "#7cc4ff", "#2e7ee0", "#163e8a"], 영웅: ["#fbeaff", "#dc9cff", "#9a50e0", "#4e2290"], 전설: ["#fff4d0", "#ffc04a", "#e07a14", "#82400a"], 신화: ["#fff0f0", "#ff7a8a", "#e02040", "#7a0a20"] };
-const AURA = { 전설: "#ffb347", 신화: "#ff4a64", 심연: "#70f4e8" };
+const AURA = { 전설: "#ffb347", 신화: "#ff4a64", 심연: "#70f4e8", 유니크: "#f044ff" };
 const TITLE_AURA = {
   "태초의": "#fff0b0", "몰락한 왕의": "#ff647d", "별을 삼킨": "#c18aff",
   "영원한": "#65d9e5", "잊힌 신의": "#ffe4a0", "끝없는": "#7caaff",
   "심연을 본": "#70f4e8", "황혼의": "#d88aff",
 };
 // 옷감 색: 등급을 살짝 닮게
-const CLOTH = { 일반: ["#d8dce4", "#9aa2b2", "#626a7c", "#363c4a"], 희귀: ["#cfe6ff", "#6a9ee0", "#3a62a8", "#1c3466"], 영웅: ["#eedcff", "#a678d8", "#6a44a0", "#3a2260"], 전설: ["#fff0d0", "#e0a050", "#a0601e", "#5a320c"], 신화: ["#ffe0e4", "#e05a6a", "#a02436", "#5a0c1a"] };
+const CLOTH = {
+  일반: ["#d8dce4", "#9aa2b2", "#626a7c", "#363c4a"],
+  희귀: ["#cfe6ff", "#6a9ee0", "#3a62a8", "#1c3466"],
+  영웅: ["#eedcff", "#a678d8", "#6a44a0", "#3a2260"],
+  전설: ["#fff0d0", "#e0a050", "#a0601e", "#5a320c"],
+  신화: ["#ffe0e4", "#e05a6a", "#a02436", "#5a0c1a"],
+  심연: ["#e0fffb", "#62cfc3", "#267d7b", "#103a48"],
+  유니크: ["#ffe7ff", "#d65be5", "#8031a2", "#321044"],
+};
 
 function makeBuf() { return { c: new Array(N * N).fill(null), hi: new Set() }; }
 function put(B, x, y, ch) { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < N && y < N) B.c[y * N + x] = ch; }
@@ -139,8 +152,12 @@ export function materialAccent(it) {
 
 function artFamily(art) {
   const a = String(art ?? "").toLowerCase();
+  if (/frost|glacier|snow|ice/.test(a)) return "frost";
+  if (/storm|thunder|lightning|spire-bolt/.test(a)) return "storm";
+  if (/prism|glass|mirror|crystal/.test(a)) return "crystal";
+  if (/serpent|snake|ophiuchus|scorpion/.test(a)) return "serpent";
   if (/heart|core|eye|orb|tear|vial|life/.test(a)) return "core";
-  if (/blade|sword|spear|fang|sting|gavel|bolt|hand|edge|frost/.test(a)) return "blade";
+  if (/blade|sword|spear|fang|sting|gavel|bolt|hand|edge/.test(a)) return "blade";
   if (/wheel|gear|orrery|clock|scales|balance|hourglass/.test(a)) return "wheel";
   if (/wing|plume|veil|mantle|night/.test(a)) return "wing";
   if (/horn|crown|helm|mask|goggle|king|ram|lion/.test(a)) return "crown";
@@ -161,7 +178,25 @@ function drawBossGlyph(g, art, col, hi, dark, scale = 1) {
   const diamond = (x, y, rx, ry, c) => poly([[x,y-ry],[x+rx,y],[x,y+ry],[x-rx,y]],c);
   g.save(); g.translate(16, 16); g.scale(scale, scale);
   g.globalAlpha = 0.96;
-  if (fam === "core") {
+  if (fam === "frost") {
+    poly([[0,-13],[3,-5],[10,-9],[6,-2],[13,0],[6,2],[10,9],[3,5],[0,13],[-3,5],[-10,9],[-6,2],[-13,0],[-6,-2],[-10,-9],[-3,-5]],dark);
+    poly([[0,-10],[2,-3],[8,-6],[4,-1],[10,0],[4,1],[8,6],[2,3],[0,10],[-2,3],[-8,6],[-4,1],[-10,0],[-4,-1],[-8,-6],[-2,-3]],col);
+    ln([[-1,-8],[0,8]],hi,2);ln([[-8,-1],[8,1]],hi,2);diamond(0,0,2,4,"#ffffff");
+  } else if (fam === "storm") {
+    poly([[2,-13],[9,-13],[2,-2],[9,-2],[-5,13],[-2,3],[-9,3]],dark);
+    poly([[2,-10],[6,-10],[0,-1],[6,-1],[-3,9],[-1,1],[-6,1]],col);
+    ln([[2,-9],[0,-2],[-4,2]],hi,2);p(-11,-8,3,2,hi);p(8,7,3,2,"#ffffff");
+  } else if (fam === "crystal") {
+    poly([[0,-13],[8,-6],[7,5],[0,13],[-7,5],[-8,-6]],dark);
+    poly([[0,-10],[5,-5],[4,4],[0,9],[-4,4],[-5,-5]],col);
+    poly([[0,-10],[0,9],[-4,4],[-5,-5]],hi);ln([[0,-10],[5,-5],[4,4],[0,9]],"#ffffff",1);
+    p(-12,0,3,2,hi);p(9,-2,3,2,hi);
+  } else if (fam === "serpent") {
+    g.strokeStyle=dark;g.lineWidth=5;g.beginPath();g.arc(0,1,9,-2.5,2.5);g.stroke();
+    g.strokeStyle=col;g.lineWidth=3;g.beginPath();g.arc(0,1,8,-2.45,2.35);g.stroke();
+    poly([[2,-9],[11,-12],[9,-5],[4,-3]],dark);poly([[4,-9],[9,-10],[7,-6],[4,-5]],hi);
+    p(6,-8,2,2,"#ffffff");diamond(-3,2,3,4,hi);
+  } else if (fam === "core") {
     g.strokeStyle = dark; g.lineWidth = 5; g.beginPath(); g.arc(0, 0, 9, 0, Math.PI * 2); g.stroke();
     g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.stroke();
     poly([[0,-9],[7,-3],[5,6],[0,10],[-5,6],[-7,-3]], dark);
@@ -238,9 +273,14 @@ function premiumItemIcon(it) {
   const mat = MAT_RAMP[mi], cloth = CLOTH[it.rarity] ?? CLOTH.일반;
   const metal = def?.col ?? mat[1], light = def?.hi ?? mat[0], shade = def?.dark ?? mat[3];
   const gold = "#f7d36f", ink = "#090d18", base = "#171b2a";
-  const rarityRim = def ? "#ffe08a" : it.rarity === "심연" ? "#70f4e8" : it.rarity === "신화" ? "#ff7189" : it.rarity === "전설" ? "#ffc45a" : it.rarity === "영웅" ? "#c59aff" : it.rarity === "희귀" ? "#69baff" : "#8c98aa";
+  const rarityRim = def ? "#f044ff" : it.rarity === "심연" ? "#70f4e8" : it.rarity === "신화" ? "#ff7189" : it.rarity === "전설" ? "#ffc45a" : it.rarity === "영웅" ? "#c59aff" : it.rarity === "희귀" ? "#69baff" : "#8c98aa";
   const bg = g.createLinearGradient(2,2,30,30); bg.addColorStop(0,"#222b3b");bg.addColorStop(0.52,base);bg.addColorStop(1,"#080b14");
   g.fillStyle=ink;g.fillRect(0,0,32,32);g.fillStyle=bg;g.fillRect(2,2,28,28);
+  if(def){
+    const aura=g.createRadialGradient(16,15,1,16,15,20);
+    aura.addColorStop(0,def.col+"88");aura.addColorStop(.55,def.dark+"66");aura.addColorStop(1,"#09061300");
+    g.fillStyle=aura;g.fillRect(2,2,28,28);
+  }
   p(3,3,26,1,shade);p(3,28,26,1,shade);p(3,4,1,23,shade);p(28,4,1,23,shade);
   p(4,4,4,1,rarityRim);p(24,4,4,1,rarityRim);p(4,27,4,1,rarityRim);p(24,27,4,1,rarityRim);
   for(let i=0;i<4;i++){p(6+i*6,6,2,1,"#ffffff12");p(6+i*6,25,2,1,"#ffffff10");}
@@ -345,9 +385,14 @@ function premiumItemIcon(it) {
     }
   }
   if (def) {
-    g.globalAlpha=0.75;g.fillStyle=shade;g.beginPath();g.arc(16,16,7.5,0,Math.PI*2);g.fill();g.globalAlpha=1;
-    ring(16,16,8,def.col,1);drawBossGlyph(g,def.art,def.col,def.hi,def.dark,0.63);
-    diamond(26,7,2,3,"#ffffff");p(25,6,2,1,def.hi);
+    // 보스별 상징을 크게 배치하고, 다층 문장판·룬 궤도·마젠타 테두리로 유니크 등급을 강조한다.
+    g.globalAlpha=.24;g.fillStyle=def.col;g.beginPath();g.arc(16,16,13,0,Math.PI*2);g.fill();g.globalAlpha=1;
+    ring(16,16,12,def.dark,3);ring(16,16,11,def.col,1.5);ring(16,16,9,def.hi,1);
+    for(let i=0;i<8;i++){const a=i*Math.PI/4,sx=16+Math.cos(a)*12,sy=16+Math.sin(a)*12;diamond(sx,sy,1.5,2,i%2?def.hi:"#ffffff");}
+    g.globalAlpha=.78;g.fillStyle=def.dark;g.beginPath();g.arc(16,16,8.3,0,Math.PI*2);g.fill();g.globalAlpha=1;
+    drawBossGlyph(g,def.art,def.col,def.hi,def.dark,.72);
+    diamond(26,6,2,3,"#ffffff");p(25,5,2,1,def.hi);p(5,25,2,2,def.hi);p(7,27,2,1,"#ffffff");
+    ln([[5,9],[8,6],[11,5]],def.hi,1);ln([[21,27],[24,26],[27,22]],def.hi,1);
   } else if (it.title && TITLE_AURA[it.title]) {
     const c=TITLE_AURA[it.title];diamond(16,7,3,4,c);p(15,5,2,3,"#ffffff");
   } else if (it.relic) {
@@ -360,8 +405,15 @@ function premiumItemIcon(it) {
     p(4,23,5,5,ink);ln([[5,26],[7,24],[8,27]],ec,1.5);p(6,24,1,1,"#ffffff");
   }
   g.strokeStyle="#03050d";g.lineWidth=2;g.strokeRect(1,1,30,30);
-  g.strokeStyle=rarityRim;g.lineWidth=1;g.strokeRect(2.5,2.5,27,27);
-  p(3,3,4,1,light);p(25,3,4,1,light);p(3,28,4,1,shade);p(25,28,4,1,shade);
+  if(def){
+    g.strokeStyle="#3b104d";g.lineWidth=3;g.strokeRect(2.5,2.5,27,27);
+    g.strokeStyle="#f044ff";g.lineWidth=1.2;g.strokeRect(3.5,3.5,25,25);
+    p(3,3,5,1,"#ffb8ff");p(24,3,5,1,"#ffb8ff");p(3,28,5,1,def.dark);p(24,28,5,1,def.dark);
+    for(const [x,y] of [[5,5],[26,5],[5,26],[26,26]])diamond(x,y,1.5,2,"#ffffff");
+  } else {
+    g.strokeStyle=rarityRim;g.lineWidth=1;g.strokeRect(2.5,2.5,27,27);
+    p(3,3,4,1,light);p(25,3,4,1,light);p(3,28,4,1,shade);p(25,28,4,1,shade);
+  }
   cache.set(key,cv);
   if(cache.size>900)cache.delete(cache.keys().next().value);
   return cv;
@@ -432,7 +484,7 @@ export function itemIcon(it) {
   // 제2 던전 유물 표시: 오른쪽 아래 작은 마름모 (유물 색)
   if (it.relic) { const rc = it.relicColor ?? "#ff75d8"; P(g, "#0a0612", 14, 15, 3, 1); P(g, "#0a0612", 15, 14, 1, 3); P(g, "#ffffff", 15, 15); g.globalAlpha = 0.85; P(g, rc, 14, 15); P(g, rc, 16, 15); P(g, rc, 15, 14); P(g, rc, 15, 16); g.globalAlpha = 1; }
   // 보스 유니크 표시: 오른쪽 위 금빛 별
-  if (ud) { P(g, "#140c00", 13, 0, 5, 5); P(g, "#ffd84d", 15, 0, 1, 5); P(g, "#ffd84d", 13, 2, 5, 1); P(g, "#ffffff", 15, 2); }
+  if (ud) { P(g, "#140c00", 13, 0, 5, 5); P(g, "#f044ff", 15, 0, 1, 5); P(g, "#f044ff", 13, 2, 5, 1); P(g, "#ffffff", 15, 2); }
   cache.set(key, cv);
   return cv;
 }

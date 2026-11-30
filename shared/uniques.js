@@ -131,7 +131,7 @@ const LIST = [
   ["ab_virgo", "스피카의 이삭 별", "trinket", "zodiac", "#c0ffd0", "life"],
   ["ab_libra", "주벤엘게누비의 천칭", "offhand", "zodiac", "#e0e0ff", "arcane"],
   ["ab_scorpio", "안타레스의 붉은 독침", "weapon", "zodiac", "#ff3a3a", "precise"],
-  ["ab_sagittarius", "카우스의 별 사냥", "weapon", "zodiac", "#8ab8ff", "swift"],
+  ["ab_sagittarius", "카우스 아우스트랄리스의 별 사냥", "weapon", "zodiac", "#8ab8ff", "swift"],
   ["ab_capricorn", "데네브 알게디의 해류 망토", "armor", "zodiac", "#40c8b0", "life"],
   ["ab_aquarius", "사달멜리크의 생명수 병", "trinket", "zodiac", "#60d0ff", "life"],
   ["ab_pisces", "알리샤의 쌍어", "offhand", "zodiac", "#ff90d0", "swift"],
