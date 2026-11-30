@@ -74,6 +74,7 @@ export function drawSpectacle(ctx, cx, cy, VW, VH) {
   for (let i = rays.length - 1; i >= 0; i--) {
     const r = rays[i], k = (t - r.t0) / r.d;
     if (k >= 1) { rays.splice(i, 1); continue; }
+    if (r.x + r.len < cx || r.y + r.len < cy || r.x - r.len > cx + VW || r.y - r.len > cy + VH) continue;
     const x = r.x - cx, y = r.y - cy, fade = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
     ctx.fillStyle = r.color;
     for (let j = 0; j < r.n; j++) {
@@ -88,6 +89,7 @@ export function drawSpectacle(ctx, cx, cy, VW, VH) {
     const r = rings[i], k = (t - r.t0) / r.d;
     if (k < 0) continue;
     if (k >= 1) { rings.splice(i, 1); continue; }
+    if (r.x + r.r1 < cx || r.y + r.r1 < cy || r.x - r.r1 > cx + VW || r.y - r.r1 > cy + VH) continue;
     const e = 1 - (1 - k) ** 3, R = r.r0 + (r.r1 - r.r0) * e;
     ctx.globalAlpha = 0.85 * (1 - k);
     ctx.strokeStyle = r.color; ctx.lineWidth = Math.max(1, r.w * (1 - k * 0.7));

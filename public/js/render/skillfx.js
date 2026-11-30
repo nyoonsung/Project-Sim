@@ -295,14 +295,15 @@ export function tickSkillFx(dt) {
 }
 
 export function drawSkillFx(ctx, cx, cy) {
-  const t = now();
+  const t = now(), W = ctx.canvas?.width ?? 640, H = ctx.canvas?.height ?? 360;
+  const onScreen = (x, y, r = 150) => Number.isFinite(x) && Number.isFinite(y) && x + r >= cx && y + r >= cy && x - r <= cx + W && y - r <= cy + H;
   if (!FX.rings.length && !FX.motes.length && !FX.runes.length && !FX.pillars.length && !FX.streaks.length && !FX.stars.length && !FX.sweeps.length && !FX.specials.length && !FX.impacts.length) return;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   // 근접 휘두름 궤적 (초승달 모양, 시전자를 따라감)
   for (const w of FX.sweeps) {
     const u = G.ents.get(w.id);
-    if (!u) continue;
+    if (!u || !onScreen(u.rx, u.ry, (w.r ?? 100) + 40)) continue;
     const k = (t - w.t0) / w.life, x = u.rx - cx, y = u.ry - cy - 4;
     const half = (w.arc * Math.PI) / 360, a0 = w.a - half, a1 = w.a + half;
     ctx.globalAlpha = (1 - k) * 0.55;
@@ -321,6 +322,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 직업·스킬 계열별 시그니처 연출
   for (const s of FX.specials) {
+    if (!onScreen(s.x, s.y, 260) && !onScreen(s.sx, s.sy, 260) && !onScreen(s.ex, s.ey, 260)) continue;
     const k = Math.max(0, Math.min(1, (t - s.t0) / s.life));
     const fade = Math.sin(Math.PI * k) * (1 - k * 0.25);
     const x = s.x - cx, y = s.y - cy, ox = s.sx - cx, oy = s.sy - cy;
@@ -525,6 +527,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 적중 전용 애니메이션: 0~0.08초 섬광, 0.08~0.25초 충격파, 마지막 파편 낙하.
   for (const h of FX.impacts) {
+    if (!onScreen(h.x, h.y, 110)) continue;
     const k = Math.max(0, Math.min(1, (t - h.t0) / h.life));
     const x = h.x - cx, y = h.y - cy;
     const ease = 1 - Math.pow(1 - k, 3);
@@ -658,6 +661,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 바닥 고리
   for (const r of FX.rings) {
+    if (!onScreen(r.x, r.y, r.r1 + 24)) continue;
     const k = (t - r.t0) / r.life, e = 1 - Math.pow(1 - k, 3);
     const rad = r.r0 + (r.r1 - r.r0) * e;
     ctx.globalAlpha = Math.max(0, 1 - k) * 0.9;
@@ -666,6 +670,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 회전 룬 진
   for (const r of FX.runes) {
+    if (!onScreen(r.x, r.y, r.r + 28)) continue;
     const k = (t - r.t0) / r.life, a = (1 - k) * (k < 0.15 ? k / 0.15 : 1);
     const rot = (t - r.t0) * 3, x = r.x - cx, y = r.y - cy;
     ctx.globalAlpha = a * 0.85;
@@ -686,6 +691,8 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 궤적 섬광
   for (const s of FX.streaks) {
+    const pad = 24;
+    if (Math.max(s.x, s.x2) + pad < cx || Math.max(s.y, s.y2) + pad < cy || Math.min(s.x, s.x2) - pad > cx + W || Math.min(s.y, s.y2) - pad > cy + H) continue;
     const k = (t - s.t0) / s.life;
     ctx.globalAlpha = (1 - k) * 0.9;
     ctx.lineCap = "round";
@@ -696,6 +703,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 빛 기둥
   for (const p of FX.pillars) {
+    if (!onScreen(p.x, p.y - 100, 120)) continue;
     const k = (t - p.t0) / p.life, a = k < 0.12 ? k / 0.12 : 1 - (k - 0.12) / 0.88;
     const x = p.x - cx, y = p.y - cy, w = p.w * (1 - k * 0.4), h = 190;
     // 색마다 한 번 만든 빛줄기 그림을 늘려 찍음 (매 프레임 그라디언트 생성 X)
@@ -704,6 +712,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 빛살 별
   for (const s of FX.stars) {
+    if (!onScreen(s.x, s.y, 130)) continue;
     const k = (t - s.t0) / s.life, len = (s.small ? 26 : 90) * (0.4 + k * 0.8);
     ctx.globalAlpha = (1 - k) * 0.9;
     ctx.strokeStyle = s.hi; ctx.lineWidth = s.small ? 1 : 2;
@@ -716,6 +725,7 @@ export function drawSkillFx(ctx, cx, cy) {
   }
   // 불꽃·빛 입자
   for (const p of FX.motes) {
+    if (!onScreen(p.x, p.y, 12)) continue;
     const k = p.t / p.life;
     ctx.globalAlpha = Math.min(1, (1 - k) * 1.5) * (p.tw ? 0.6 + Math.sin(t * 40 + p.x) * 0.4 : 1);
     ctx.fillStyle = p.c;
