@@ -69,3 +69,5 @@ body.gm { overflow: auto; user-select: text; }
 .gm-astra-table th, .gm-astra-table td { padding: 4px 6px; border-bottom: 1px solid #ffffff14; text-align: left; }
 .gm-astra-table th { color: #c8a0ff; font-weight: 600; }
 .gm-astra-table input[type=number] { padding: 3px 6px; background: #0e0c14; border: 1px solid var(--line2); color: var(--text); }
+
+.gm-unique-location { min-height: 30px; display: flex; align-items: center; padding: 5px 8px; color: #f0a8ff; background: #24172e; border: 1px solid #8e4ba5; font-size: 12px; line-height: 1.45; }

@@ -460,6 +460,11 @@ export class Room {
       if (p.mythic?.has("swift_kill") && p === killer) p.buffs.set("swift_kill", { until: now + 3, mods: { move: 0.4, dmg: 0.1 } });
       if (p.mythic?.has("mana_font") && p === killer) p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.1);
       if (p.abyss?.has("rift_hunt") && p === killer) p.buffs.set("a_rift_hunt", { until: now + 4, mods: { move: 0.25, dmg: 0.12 } });
+      if (p.uniq?.size && p === killer) {
+        if (p.uniq.has("u_gale")) p.buffs.set("u_gale", { until: now + 5, mods: { move: 0.30, aspd: 0.20, dmg: 0.10 } });
+        if (p.uniq.has("u_pulse")) heal(this, p, p, p.maxHp * 0.06, now);
+        if (p.uniq.has("u_overflow")) { heal(this, p, p, p.maxHp * 0.12, now); p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.12); }
+      }
       if (p.abyss?.has("star_bloom") && p === killer) {
         heal(this, p, p, p.maxHp * 0.08, now);
         p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.08);
@@ -558,7 +563,8 @@ export class Room {
       this.dropLoot(p.userId, it, t.x + (Math.random() * 40 - 20), t.y + (Math.random() * 40 - 20));
     }
     // 보스 유니크: 그 보스를 잡은 사람마다 0.3% (소환된 보스는 rollDrops 자체가 없음)
-    if (t.type === "b" && t.bid && secureRandom() < UNIQUE_DROP_RATE) {
+    //  아스트라엘(성좌의 시련)의 별자리 수호성은 잡을 때마다 확정
+    if (t.type === "b" && t.bid && (this.dungeon === 5 || secureRandom() < UNIQUE_DROP_RATE)) {
       const it = rollUnique(secureRandom, { boss: t.bid, dungeon: this.dungeon, floor: this.floor, cls: p.session.char.cls });
       if (it) this.dropLoot(p.userId, it, t.x + (Math.random() * 30 - 15), t.y + (Math.random() * 30 - 15));
     }

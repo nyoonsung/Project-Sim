@@ -113,7 +113,7 @@ export function dtLookFor(e) {
     const sk = Array.isArray(info.us) && info.us.length ? skinOf(info.us) : null;
     return {
       body: h.body, tint: sk?.tint ?? h2?.tint ?? h.tint ?? null, scale: 2, hero: true, weapon: info.w, off: info.o,
-      acc: mergeAcc(h2?.acc ?? null, sk?.acc), wskin: sk?.weapon ?? null, shskin: sk?.shield ?? null, usKey: sk?.key ?? "",
+      acc: mergeAcc(h2?.acc ?? null, sk?.acc), wskin: sk?.weapon ?? null, shskin: sk?.shield ?? null, uniqueGear: sk?.gear ?? [], usKey: sk?.key ?? "",
     };
   }
   if (e.k === "m") { const m = MON[info.m]; if (!m || !has(m[0] + "_idle_anim_f0")) return null; return { body: m[0], tint: m[1] ?? null, scale: info.el ? 2.3 : 2 }; }
@@ -135,11 +135,21 @@ export function drawDT(ctx, e, L, x, y, st) {
   let w = null;
   if (L.hero) w = weaponPose(L, x, y, st);
   const behind = w && Math.sin(w.rot - Math.PI / 2) < -0.35 && !w.front;
+  const gear = L.uniqueGear ?? [];
+  const uniqueArmor = gear.find((v) => v.slot === "armor");
+  const uniqueHelmet = gear.find((v) => v.slot === "helmet");
+  const uniqueTrinket = gear.find((v) => v.slot === "trinket");
+  const uniqueOffhand = gear.find((v) => v.slot === "offhand");
   if (w && behind) drawWeapon(ctx, w, st);
   if (L.acc) for (const [k, c] of L.acc) if (BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y, flip, t, seed);
-  if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip, L.shskin, t); // 방패는 등 뒤 팔에 (몸 뒤)
+  if (uniqueArmor) drawUniqueArmorBack(ctx, uniqueArmor, x, y, flip, t, seed);
+  if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip, L.shskin, t); // 보스 고유 문양까지 방패 표면에 표시
   drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { tint: L.tint, white: hurt, scale: L.scale, flip });
   if (st.glow) { ctx.globalAlpha = st.glow; drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { white: true, scale: L.scale, flip }); ctx.globalAlpha = 1; }
+  if (uniqueArmor) drawUniqueArmorFront(ctx, uniqueArmor, x, y, flip, t, seed);
+  if (uniqueHelmet) drawUniqueHelmet(ctx, uniqueHelmet, x, y, flip, t, seed);
+  if (uniqueOffhand && L.off !== "shield") drawUniqueOffhand(ctx, uniqueOffhand, x, y, flip, t, seed);
+  if (uniqueTrinket) drawUniqueTrinket(ctx, uniqueTrinket, x, y, flip, t, seed);
   if (L.acc) for (const [k, c, u] of L.acc) if (!BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y + (moving ? Math.round(Math.sin(t * 22)) : 0) + (u && HEAD_ACC.has(k) ? headDy(L.body, L.scale) : 0), flip, t, seed);
   if (w && !behind) drawWeapon(ctx, w, st);
 }
@@ -200,6 +210,7 @@ function drawWeapon(ctx, w, st) {
       ctx.fillStyle = w.skin.dark; ctx.fillRect(fx - 4, fy - 4, 8, 8);
       ctx.fillStyle = w.skin.col; ctx.fillRect(fx - 3, fy - 3, 6, 6);
       ctx.fillStyle = w.skin.hi; ctx.fillRect(fx - 2, fy - 3, 2, 2);
+      drawBossEmblem(ctx, fx, fy, w.skin, 0.5, w.t ?? 0);
       return;
     }
     ctx.fillStyle = "#e8c8a0"; ctx.fillRect(Math.round(w.hx + w.ox - 3), Math.round(w.hy + w.oy - 3), 6, 6);
@@ -236,6 +247,10 @@ function drawWeapon(ctx, w, st) {
   }
   ctx.drawImage(c, Math.round(-ww / 2), Math.round(-hh * 0.82), ww, hh);
   if (sk) {
+    drawBossEmblem(ctx, 0, Math.round(-hh * 0.44), sk, 0.34, w.t ?? 0);
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = sk.hi; ctx.fillRect(-1, Math.round(-hh * 0.66), 2, 3);
+    ctx.globalAlpha = 1;
     // 칼끝 반짝임
     const k = ((w.t ?? 0) * 0.8) % 1;
     ctx.globalAlpha = Math.sin(k * Math.PI);
@@ -284,6 +299,7 @@ function drawBow(ctx, w) {
   const ex = -4 + Math.cos(1.25) * 13, ey = Math.sin(1.25) * 13;
   ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(-pull, 0); ctx.lineTo(ex, ey); ctx.stroke();
   if (pull > 0.5) { ctx.fillStyle = "#e8e8e8"; ctx.fillRect(-pull, -1, 18, 2); ctx.fillStyle = "#c0c8d0"; ctx.fillRect(18 - pull, -2, 3, 4); }
+  if (sk) { drawBossEmblem(ctx, -4, 0, sk, 0.26, w.t ?? 0); ctx.fillStyle = sk.hi; ctx.fillRect(-5, -2, 2, 2); }
   ctx.restore();
 }
 
@@ -297,6 +313,7 @@ function drawShield(ctx, x, y, flip, sk = null, t = 0) {
     ctx.fillStyle = sk.hi; ctx.fillRect(sx + 1, sy + 1, 2, 10);
     ctx.fillStyle = sk.dark; ctx.fillRect(sx + 4, sy + 3, 2, 7); ctx.fillRect(sx + 2, sy + 5, 6, 2);
     ctx.fillStyle = sk.hi; ctx.fillRect(sx + 4, sy + 5, 2, 2);
+    drawBossEmblem(ctx, sx + 5, sy + 6, sk, 0.48, t);
     return;
   }
   ctx.fillStyle = "#1a0e06"; ctx.fillRect(sx - 1, sy - 1, 12, 16);
@@ -307,6 +324,125 @@ function drawShield(ctx, x, y, flip, sk = null, t = 0) {
 }
 
 /** 2차 전직 장신구 (발 위치 x,y 기준 · 몸 크기 약 32×56) */
+function bossFamily(art) {
+  const a=String(art??"").toLowerCase();
+  if(/heart|core|eye|orb|tear|vial|life/.test(a)) return "core";
+  if(/blade|sword|spear|fang|sting|gavel|bolt|hand|edge|frost/.test(a)) return "blade";
+  if(/wheel|gear|orrery|clock|scales|balance|hourglass/.test(a)) return "wheel";
+  if(/wing|plume|veil|mantle|night/.test(a)) return "wing";
+  if(/horn|crown|helm|mask|goggle|king|ram|lion/.test(a)) return "crown";
+  if(/shell|plate|armor|cuirass|sarcophagus|bark|shroud/.test(a)) return "plate";
+  if(/scroll|codex|folio|memory|seal|book|judgement|sigil/.test(a)) return "rune";
+  if(/conch|lantern|tide|fish|twin/.test(a)) return "twin";
+  if(/flower|blossom|root|vine|wheat/.test(a)) return "bloom";
+  if(/star|constell|zodiac|orbit|hunter/.test(a)) return "star";
+  if(/venom|poison|rust|erosion|chaos/.test(a)) return "toxin";
+  return "crest";
+}
+
+/** 작은 픽셀 문양을 장착 장비 표면과 장신구 효과에 공용으로 그린다. */
+function drawBossEmblem(ctx, x, y, item, scale=1, t=0) {
+  const fam=bossFamily(item.art), c=item.col, hi=item.hi, dk=item.dark;
+  const px=(X,Y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(Math.round(X),Math.round(Y),Math.max(1,w),Math.max(1,h));};
+  const poly=(pts,color)=>{ctx.fillStyle=color;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill();};
+  const ln=(pts,color,w=1)=>{ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineCap="square";ctx.lineJoin="miter";ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();};
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+  if(fam==="core"){ctx.strokeStyle=dk;ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);ctx.stroke();poly([[0,-9],[6,-3],[5,5],[0,9],[-5,5],[-6,-3]],c);poly([[0,-6],[3,0],[0,6],[-3,0]],hi);px(-1,-4,2,4,"#ffffff");}
+  else if(fam==="blade"){poly([[-7,7],[-2,1],[5,-9],[9,-11],[7,-5],[0,5],[-4,9]],dk);poly([[-5,6],[-1,1],[5,-8],[7,-9],[5,-4],[0,5]],c);ln([[-1,2],[6,-8]],hi,1.5);ln([[-8,5],[-2,11],[2,7]],hi,2);}
+  else if(fam==="wheel"){ctx.strokeStyle=dk;ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,8,0,Math.PI*2);ctx.stroke();ctx.strokeStyle=c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);ctx.stroke();for(let i=0;i<8;i++){const a=i*Math.PI/4;ln([[Math.cos(a)*8,Math.sin(a)*8],[Math.cos(a)*12,Math.sin(a)*12]],hi,2);}px(-2,-2,4,4,dk);px(-1,-3,2,6,hi);}
+  else if(fam==="wing"){poly([[-1,1],[-12,-9],[-12,-3],[-7,4],[-11,8],[-2,7],[1,3]],dk);poly([[1,1],[12,-9],[12,-3],[7,4],[11,8],[2,7],[-1,3]],dk);for(let i=0;i<4;i++){ln([[-2,-i],[-9,-7+i]],i%2?c:hi,2);ln([[2,-i],[9,-7+i]],i%2?c:hi,2);}}
+  else if(fam==="crown"){poly([[-12,-4],[-8,4],[8,4],[12,-4],[5,-1],[0,-10],[-5,-1]],dk);poly([[-9,-2],[-7,2],[7,2],[9,-2],[4,0],[0,-7],[-4,0]],c);px(-8,4,16,2,hi);px(-1,-2,2,3,"#ffffff");}
+  else if(fam==="plate"){poly([[-10,-8],[-4,-11],[0,-7],[4,-11],[10,-8],[8,3],[0,10],[-8,3]],dk);poly([[-7,-6],[-3,-8],[0,-4],[3,-8],[7,-6],[5,2],[0,7],[-5,2]],c);ln([[-6,-3],[0,0],[6,-3]],hi,2);ln([[0,-4],[0,6]],dk,1);}
+  else if(fam==="rune"){ctx.strokeStyle=dk;ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.stroke();ctx.strokeStyle=c;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,0,8,0,Math.PI*2);ctx.stroke();ln([[-6,5],[0,-7],[6,5]],hi,2);ln([[-4,0],[4,0]],hi,1);px(-1,-2,2,4,"#ffffff");}
+  else if(fam==="twin"){ctx.strokeStyle=dk;ctx.lineWidth=4;ctx.beginPath();ctx.arc(-5,0,6,-2.2,2.2);ctx.stroke();ctx.beginPath();ctx.arc(5,0,6,.9,5.4);ctx.stroke();ctx.strokeStyle=c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(-5,0,5,-2.2,2.2);ctx.stroke();ctx.beginPath();ctx.arc(5,0,5,.9,5.4);ctx.stroke();px(-6,-1,3,3,hi);px(3,-1,3,3,hi);}
+  else if(fam==="bloom"){for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.fillStyle=i%2?c:hi;ctx.beginPath();ctx.ellipse(Math.cos(a)*5,Math.sin(a)*5,2,4,a,0,Math.PI*2);ctx.fill();}ctx.fillStyle=dk;ctx.beginPath();ctx.arc(0,0,3,0,Math.PI*2);ctx.fill();px(-1,-2,2,4,hi);}
+  else if(fam==="star"){const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?4:10;pts.push([Math.cos(a)*r,Math.sin(a)*r]);}poly(pts,dk);const inn=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?2:7;inn.push([Math.cos(a)*r,Math.sin(a)*r]);}poly(inn,c);px(-1,-4,2,8,hi);px(-4,-1,8,2,hi);}
+  else if(fam==="toxin"){poly([[-8,-8],[-2,-10],[2,-6],[8,-8],[10,0],[4,8],[0,10],[-6,6],[-10,0]],dk);poly([[-6,-6],[-2,-7],[2,-3],[6,-5],[7,0],[3,6],[0,8],[-4,4],[-7,0]],c);px(-2,-4,4,7,hi);px(-1,-3,2,4,"#ffffff");}
+  else {poly([[-8,-7],[0,-11],[8,-7],[10,2],[0,10],[-10,2]],dk);poly([[-6,-5],[0,-8],[6,-5],[8,2],[0,7],[-8,2]],c);ln([[-5,2],[0,-5],[5,2]],hi,2);px(-1,-2,2,4,"#ffffff");}
+  if(t){ctx.globalAlpha=.55+.25*Math.sin(t*3);px(8,-9,2,2,hi);}
+  ctx.restore();
+}
+
+function drawUniqueArmorBack(ctx, item, x, y, flip, t, seed) {
+  const fam=bossFamily(item.art), d=flip?-1:1, wave=Math.sin(t*3+seed)*1.5;
+  ctx.save();
+  if(fam==="wing"||item.back==="wings"){
+    for(const side of [-1,1]){
+      ctx.fillStyle=item.dark;ctx.beginPath();ctx.moveTo(x+side*4,y-35);ctx.lineTo(x+side*25,y-48-wave);ctx.lineTo(x+side*28,y-29-wave);ctx.lineTo(x+side*12,y-22);ctx.closePath();ctx.fill();
+      ctx.fillStyle=item.col;ctx.beginPath();ctx.moveTo(x+side*5,y-34);ctx.lineTo(x+side*21,y-43-wave);ctx.lineTo(x+side*23,y-31-wave);ctx.lineTo(x+side*10,y-25);ctx.closePath();ctx.fill();
+      for(let i=0;i<3;i++){ctx.fillStyle=item.hi;ctx.fillRect(Math.round(x+side*(9+i*4)),Math.round(y-34-i*2-wave),2,4);}
+    }
+  } else if(fam==="wheel"||item.back==="gear"){
+    ctx.save();ctx.translate(x-d*10,y-31);ctx.rotate(t*.8+seed);ctx.strokeStyle=item.dark;ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*2);ctx.stroke();ctx.strokeStyle=item.col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.stroke();for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.fillStyle=item.hi;ctx.fillRect(Math.cos(a)*10-1,Math.sin(a)*10-2,3,4);}ctx.restore();
+  } else {
+    const c=Math.sin(t*4+seed)*2;
+    ctx.fillStyle=item.dark;ctx.beginPath();ctx.moveTo(x-10,y-36);ctx.lineTo(x+10,y-36);ctx.lineTo(x+14-d*2+c,y-5);ctx.lineTo(x-14-d*2+c,y-5);ctx.closePath();ctx.fill();
+    ctx.fillStyle=item.col;ctx.beginPath();ctx.moveTo(x-7,y-34);ctx.lineTo(x+7,y-34);ctx.lineTo(x+10-d*2+c,y-8);ctx.lineTo(x-d*2+c,y-3);ctx.lineTo(x-10-d*2+c,y-8);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=item.hi;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y-32);ctx.lineTo(x-d*2+c,y-8);ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawUniqueArmorFront(ctx, item, x, y, flip, t, seed) {
+  const fam=bossFamily(item.art);
+  const px=(X,Y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(X),Math.round(Y),w,h);};
+  const pts=(p,c)=>{ctx.fillStyle=c;ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();ctx.fill();};
+  ctx.save();
+  // 어깨까지 덮는 보스 문장 판금: 작은 스프라이트에서도 외형 변화가 보이도록 확대.
+  pts([[x-14,y-42],[x-7,y-44],[x,y-41],[x+7,y-44],[x+14,y-42],[x+16,y-34],[x+11,y-29],[x+9,y-14],[x-9,y-14],[x-11,y-29],[x-16,y-34]],item.dark);
+  pts([[x-12,y-40],[x-7,y-41],[x,y-38],[x+7,y-41],[x+12,y-40],[x+13,y-34],[x+9,y-30],[x+7,y-17],[x-7,y-17],[x-9,y-30],[x-13,y-34]],item.col);
+  pts([[x-13,y-39],[x-7,y-42],[x-5,y-35],[x-10,y-31],[x-15,y-34]],item.hi);
+  pts([[x+13,y-39],[x+7,y-42],[x+5,y-35],[x+10,y-31],[x+15,y-34]],item.hi);
+  px(x-6,y-30,12,2,item.dark);px(x-2,y-38,4,13,item.hi);
+  if(fam==="wing"||fam==="star"||fam==="core"||fam==="crystal"||fam==="serpent") drawBossEmblem(ctx,x,y-30,item,.52,t);
+  else drawBossEmblem(ctx,x,y-29,item,.46,t);
+  px(x-10,y-20,5,2,item.dark);px(x+5,y-20,5,2,item.dark);
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-8,y-16);ctx.lineTo(x,y-13);ctx.lineTo(x+8,y-16);ctx.stroke();
+  ctx.globalAlpha=.55+.2*Math.sin(t*3+seed);px(x-1,y-14,2,2,"#ffffff");
+  ctx.restore();
+}
+
+function drawUniqueHelmet(ctx, item, x, y, flip, t, seed) {
+  const fam=bossFamily(item.art), d=flip?-1:1;
+  const px=(X,Y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(X),Math.round(Y),w,h);};
+  ctx.save();
+  px(x-10,y-54,20,5,item.dark);px(x-9,y-53,18,3,item.col);px(x-8,y-54,6,1,item.hi);
+  if(fam==="crown"||fam==="star"){
+    ctx.fillStyle=item.col;ctx.beginPath();ctx.moveTo(x-8,y-51);ctx.lineTo(x-10,y-62);ctx.lineTo(x-3,y-56);ctx.lineTo(x,y-64);ctx.lineTo(x+3,y-56);ctx.lineTo(x+10,y-62);ctx.lineTo(x+8,y-51);ctx.closePath();ctx.fill();
+    px(x-8,y-52,16,2,item.hi);px(x-1,y-58,2,4,"#ffffff");
+    drawBossEmblem(ctx,x,y-57,item,.24,t);
+  } else if(fam==="wing"){
+    for(const side of [-1,1]){ctx.fillStyle=item.dark;ctx.beginPath();ctx.moveTo(x+side*4,y-51);ctx.lineTo(x+side*12,y-64);ctx.lineTo(x+side*9,y-54);ctx.closePath();ctx.fill();ctx.fillStyle=item.hi;ctx.fillRect(Math.round(x+side*8),Math.round(y-61),2,6);}
+    px(x-4,y-54,8,2,item.col);
+  } else if(fam==="blade"||fam==="toxin"){
+    ctx.fillStyle=item.col;ctx.beginPath();ctx.moveTo(x-7,y-51);ctx.lineTo(x-11,y-61);ctx.lineTo(x-2,y-56);ctx.lineTo(x+2,y-64);ctx.lineTo(x+5,y-55);ctx.lineTo(x+10,y-60);ctx.lineTo(x+7,y-51);ctx.closePath();ctx.fill();
+    px(x-1,y-60,2,5,item.hi);px(x-7,y-52,14,2,item.hi);
+  } else {
+    px(x-9,y-55,4,5,item.col);px(x+5,y-55,4,5,item.col);px(x-6,y-58,12,3,item.dark);
+    px(x-5,y-54,10,2,item.hi);px(x-3,y-51,6,2,item.dark);drawBossEmblem(ctx,x,y-55,item,.25,t);
+  }
+  if(Math.sin(t*4+seed)>.72){ctx.globalAlpha=.8;px(x+d*10,y-60,2,2,"#ffffff");}
+  ctx.restore();
+}
+
+function drawUniqueTrinket(ctx, item, x, y, flip, t, seed) {
+  const a=t*1.35+seed, ox=Math.cos(a)*19, oy=Math.sin(a*.8)*7;
+  ctx.save();ctx.globalAlpha=.28;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y-35+oy,11,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=item.dark;ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y-35,20,a,a+Math.PI*1.5);ctx.stroke();
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,y-35,19,a,a+Math.PI*1.5);ctx.stroke();
+  drawBossEmblem(ctx,x+ox,y-35+oy,item,.4,t);
+  ctx.fillStyle=item.hi;ctx.fillRect(Math.round(x-ox*.45),Math.round(y-34-oy*.5),2,2);ctx.restore();
+}
+
+function drawUniqueOffhand(ctx, item, x, y, flip, t, seed) {
+  const d=flip?-1:1, a=t*1.7+seed, ox=d*18+Math.cos(a)*3, oy=-29+Math.sin(a)*5;
+  ctx.save();ctx.globalAlpha=.3;ctx.fillStyle=item.col;ctx.beginPath();ctx.arc(x+ox,y+oy,12,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=item.dark;ctx.lineWidth=3;ctx.strokeRect(Math.round(x+ox-8),Math.round(y+oy-10),16,20);
+  ctx.fillStyle=item.col;ctx.fillRect(Math.round(x+ox-6),Math.round(y+oy-8),12,16);
+  ctx.strokeStyle=item.hi;ctx.lineWidth=1.5;ctx.strokeRect(Math.round(x+ox-6),Math.round(y+oy-8),12,16);
+  drawBossEmblem(ctx,x+ox,y+oy,item,.36,t);ctx.restore();
+}
+
 function drawAcc(ctx, kind, col, x, y, flip, t, seed) {
   const d = flip ? -1 : 1;
   const px = (X, Y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(X), Math.round(Y), w, h); };

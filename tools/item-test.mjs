@@ -161,13 +161,32 @@ ok(evs9.some((e) => e.e === "dmg" && e.id === m9.id), "찌르기 조준이 50° 
   const d2 = I.rollUnique(R, { boss: "chaos_knight", dungeon: 2, floor: 1, cls: "sword" });
   ok(lo.rarity === "유니크" && lo.unique === "chaos_knight" && lo.name === "모르드의 혼돈 파편" && lo.slot === "weapon" && I.CLASS_GEAR.sword.w.includes(lo.type), "직업에 맞는 무기 종류로 생성");
   ok(hi.base.atk > lo.base.atk && hi.base.dmg > lo.base.dmg && d2.base.atk > hi.base.atk, "깊을수록 기본·서명 능력치가 큼");
-  ok(lo.opts.length === 4 && lo.dur === lo.maxDur && lo.maxDur > 0, "추가 옵션 4개·내구도");
+  ok(lo.opts.length === 5 && lo.dur === lo.maxDur && lo.maxDur > 0, "추가 옵션 5개·내구도");
   const t = I.gearTotals({ weapon: hi });
   ok(t.dmg >= hi.base.dmg && t.atk > 0, "장착 능력치에 서명 능력치 반영");
   const sk = U.uniqueSkin(["ogre_king", "chaos_knight", "dungeon_king", "giant_slime", "magma_golem"]);
-  ok(sk.tint && sk.weapon && sk.shield && sk.acc.some(([k]) => k === "crown") && sk.acc.some(([k]) => k === "cape"), "외형: 갑옷 색·무기·방패·머리·등 장식");
+  ok(sk.tint && sk.weapon && sk.shield && (sk.gear?.length === 5 || sk.acc.some(([k]) => k === "crown")), "외형: 갑옷 색·무기·방패·부위별 장식");
   const g = I.makeItem({ slot: "helmet", rarity: "유니크", ilvl: 50, unique: "dungeon_king", uDepth: 80 });
   ok(g.unique === "dungeon_king" && g.name === "바엘제논의 던전 왕관" && g.uDepth === 80, "관리자 지정 유니크");
   ok(I.sellPrice(hi) > I.sellPrice({ ...hi, rarity: "전설" }), "판매가 유니크 > 전설");
   console.log("BOSS UNIQUE: OK");
+}
+
+// ── 유니크 2차: 심연보다 높은 기본 배율, 전용 특수 능력, 예전 유니크 재계산
+{
+  const I = await import("../shared/items.js");
+  const U = await import("../shared/uniques.js");
+  ok(I.RARITY_MUL[6] > I.RARITY_MUL[5] && I.RARITY_OPTS[6] >= I.RARITY_OPTS[5], "유니크 기본 배율·옵션 수 ≥ 심연");
+  ok(Object.values(U.UNIQUES).every((d) => U.UNIQUE_EFFECTS[U.uniqueEffectOf(d.id)]), "모든 유니크에 전용 특수 능력");
+  const R = () => 0.4;
+  const w = I.rollUnique(R, { boss: "chaos_knight", dungeon: 1, floor: 100, cls: "sword" });
+  const t = I.gearTotals({ weapon: w });
+  ok(t.uniqueEffects.includes("u_wrath"), "장착 합산에 특수 능력");
+  // 예전 기준(4.4배·옵션 4개)으로 만든 유니크 → 지금 기준으로 다시 계산
+  const old = JSON.parse(JSON.stringify(w)); delete old.uniqueV; old.opts = old.opts.slice(0, 4);
+  old.base = Object.fromEntries(Object.entries(old.base).map(([k, v]) => [k, v * 0.5]));
+  const ch = { equip: { weapon: old }, inv: [] };
+  ok(I.syncUnique(ch, R) && old.opts.length === 5 && Math.abs(old.base.atk - w.base.atk) < 1e-6 && old.uniqueV === I.UNIQUE_V, "예전 유니크 재계산");
+  ok(!I.syncUnique(ch, R), "이미 맞으면 그대로");
+  console.log("BOSS UNIQUE V2: OK");
 }

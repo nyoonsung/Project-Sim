@@ -24,3 +24,11 @@ Workers Builds가 의존성을 설치하고, Build command가 `cf-dist`를 생�
 - 이 저장소 변경만으로 Cloudflare 계정에 자동으로 연결되지는 않습니다. 최초 GitHub 연결과 권한 승인은 Cloudflare 계정 소유자가 직접 해야 합니다.
 - Worker 이름은 `wrangler.toml`의 `name = "abyss-run"`과 대시보드의 Worker 이름이 일치해야 합니다.
 - GitHub Secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`는 필요하지 않습니다.
+
+
+## 2026-11-30 디자인 업데이트
+
+- 일반 장비 아이콘을 32px 픽셀 아트 렌더링으로 개선했습니다.
+- 보스 유니크 66종 각각에 전용 아트 문양 데이터를 연결했습니다.
+- 보스 유니크 장착 시 무기·방패·투구·갑옷·장신구 외형과 문양이 캐릭터에 표시됩니다.
+- `npm test`, `npm run build:cf`, Wrangler dry-run 검증을 통과한 소스입니다.

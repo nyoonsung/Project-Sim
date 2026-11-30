@@ -25,7 +25,7 @@ import { deriveStats, defReduction } from "/shared/stats.js";
 import { SKILL_SLOTS, SLOT_KEYS, ITEMS, GRADE_COLOR, INVENTORY_SLOTS, goldCost, goldMul } from "/shared/constants.js";
 import { optInfo, VMODS, VMATS, SIGIL_NAMES, CRAFT_TIERS, CRAFT_SLOTS, VERDAN_RARITY_WEIGHTS } from "/shared/items.js";
 import { RARITY_COLOR, SLOT_NAME, OPTIONS, MYTHIC_EFFECTS, ABYSS_EFFECTS, WEAPON_TYPES, OFFHAND_TYPES, VARIANT_TRAITS, RARITIES, RARITY_WEIGHTS, RARITY_MUL, MATERIALS, ARMOR_NAMES, repairCost, ENH_PCT, ENCHANTS, enchantOdds, enchantCost, specialRerollCost, enhanceOdds, enhanceCost, enhMul, sellPrice, canEquip, MAX_ENH } from "/shared/items.js";
-import { UNIQUES, UNIQUE_DEPTH_MAX, flavorName } from "/shared/uniques.js";
+import { UNIQUES, UNIQUE_DEPTH_MAX, UNIQUE_EFFECTS, flavorName, uniqueEffectOf } from "/shared/uniques.js";
 import { BOSSES } from "/shared/zones.js";
 import { sprite, playerLook } from "../render/sprites.js";
 import { PVP, PVP_PRESETS, presetStats, pvpTier } from "/shared/pvp.js";
@@ -72,7 +72,7 @@ function iconEl(it) {
   let url = iconUrl.get(cv);
   if (!url) { try { url = cv.toDataURL(); } catch { url = ""; } iconUrl.set(cv, url); }
   const im = document.createElement("img");
-  im.className = "ico"; im.width = 18; im.height = 18; im.decoding = "sync"; im.draggable = false; im.alt = "";
+  im.className = "ico"; im.width = 32; im.height = 32; im.decoding = "sync"; im.draggable = false; im.alt = "";
   im.src = url;
   return im;
 }
@@ -128,6 +128,8 @@ export function itemTip(it, compare) {
     // 보스 유니크: 어느 보스의 것인지, 얼마나 깊은 곳에서 얻었는지, 서명 능력치 성향
     const boss = BOSSES[ud.id]?.name ?? ud.id;
     els.push(h("div", { class: "tt-unique", text: `★ ${boss}의 유니크 · 보스 서명: ${flavorName(ud)}` }));
+    const ue = UNIQUE_EFFECTS[uniqueEffectOf(ud.id)];
+    if (ue) els.push(h("div", { class: "tt-unique", text: `◆ 유니크 능력 · ${ue.name}: ${ue.desc}` }));
     if (it.uDepth) els.push(h("div", { class: "tt-sub", text: `획득 깊이 ${it.uDepth} / ${UNIQUE_DEPTH_MAX} (깊을수록 강함) · 장착 시 외형 변화` }));
   }
   const broken = it.dur != null && it.dur <= 0;

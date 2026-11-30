@@ -1,10 +1,10 @@
 // 장비 아이템: 등급(일반~신화), 옵션, 강화(최대 +99). 쿨타임 감소 효과는 이 게임에 존재하지 않는다.
 import { goldCost } from "./constants.js";
-import { UNIQUES, uniqueDepth, uniqueIlvl, uniqueSignature } from "./uniques.js";
+import { UNIQUES, uniqueDepth, uniqueIlvl, uniqueSignature, uniqueEffectOf } from "./uniques.js";
 
 // 유니크(보스 전용)는 맨 뒤에 붙여 기존 등급 번호를 바꾸지 않는다
 export const RARITIES = ["일반", "희귀", "영웅", "전설", "신화", "심연", "유니크"];
-export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8", 유니크: "#ffd84d" };
+export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8", 유니크: "#f044ff" };
 export const UNIQUE_RI = 6;
 // 드롭 등급 확률(합 100). 신화는 항상 0.5%
 export const RARITY_WEIGHTS = {
@@ -18,11 +18,11 @@ export const VERDAN_RARITY_WEIGHTS = {
   elite: [36, 38, 20.5, 3.5, 1.5, 0.5],
   boss: [16, 46, 32.5, 3.5, 1.5, 0.5],
 };
-export const RARITY_MUL = [1, 1.12, 1.26, 1.42, 3.7, 5.22, 4.4]; // 기존 심연 깡스탯 대비 1.2배 상향 · 유니크 4.4
+export const RARITY_MUL = [1, 1.12, 1.26, 1.42, 3.7, 5.22, 6.0]; // 기존 심연 깡스탯 대비 1.2배 상향 · 유니크 6.0(심연보다 위)
 export const MYTHIC_OPT_MUL = 2;                              // 신화 추가 옵션 값 2배
 const MYTHIC_V = 3;                                           // 신화 성능 버전 (옛 신화를 한 번만 올려 주기용)
 const ABYSS_V = 3;                                             // 심연 깡스탯 1.2배 상향 마이그레이션 버전
-export const RARITY_OPTS = [0, 1, 2, 3, 4, 5, 4];           // 추가 옵션 수 (유니크 4 + 보스 서명 능력치)
+export const RARITY_OPTS = [0, 1, 2, 3, 4, 5, 5];           // 추가 옵션 수 (유니크 5 + 보스 서명 능력치 + 전용 특수 능력)
 
 export const SLOTS = ["weapon", "offhand", "helmet", "armor", "trinket"];
 export const SLOT_NAME = { weapon: "무기", offhand: "보조장비", helmet: "투구", armor: "갑옷", trinket: "장신구" };
@@ -308,8 +308,9 @@ export function makeItem(spec) {
     it.abyssEffects = effects;
   }
   if (ri === UNIQUE_RI) {
-    // 관리자 지정: 보스를 고르지 않았으면 같은 부위의 첫 유니크
-    const def = UNIQUES[spec.unique]?.slot === slot ? UNIQUES[spec.unique] : Object.values(UNIQUES).find((d) => d.slot === slot);
+    // 유니크는 반드시 보스 ID와 부위가 정확히 일치해야 한다.
+    const def = typeof spec.unique === "string" ? UNIQUES[spec.unique] : null;
+    if (!def || def.slot !== slot) return null;
     applyUnique(it, def, Number(spec.uDepth) || ilvl);
   }
   if (spec.ench && ENCHANTS[spec.ench]) it.ench = spec.ench;
@@ -327,6 +328,7 @@ function applyUnique(it, def, depth) {
   it.unique = def.id;
   it.uniqueName = def.name;
   it.uDepth = Math.max(1, Math.floor(depth));
+  it.uniqueV = UNIQUE_V;
   for (const [k, v] of Object.entries(uniqueSignature(def, it.uDepth, it.ilvl))) it.base[k] = +((it.base[k] ?? 0) + v).toFixed(3);
   it.name = def.name;
   return it;
@@ -436,6 +438,24 @@ export function syncAbyss(ch) {
     if (relic) for (const [k, v] of Object.entries(relic.base)) it.base[k] = (it.base[k] ?? 0) + v;
     it.abyssV = ABYSS_V;
     it.name = itemName(it);
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * 유니크 기준 변경(배율·옵션 수) 반영: 예전 기준으로 만들어진 유니크를 지금 기준으로 다시 계산한다.
+ * 기본 능력치 = 지금 배율의 기본치 + 서명 능력치, 옵션이 모자라면 채운다. 이미 맞으면 손대지 않는다.
+ */
+export const UNIQUE_V = 2;
+export function syncUnique(ch, R = Math.random) {
+  let changed = false;
+  for (const it of [...Object.values(ch?.equip ?? {}), ...(ch?.inv ?? [])]) {
+    if (!it || it.rarity !== "유니크" || !UNIQUES[it.unique] || (it.uniqueV ?? 1) >= UNIQUE_V) continue;
+    it.base = baseStats(it.slot, it.type, it.ilvl, UNIQUE_RI, it.variant ?? 1);
+    for (const [k, v] of Object.entries(uniqueSignature(UNIQUES[it.unique], it.uDepth ?? it.ilvl, it.ilvl))) it.base[k] = +((it.base[k] ?? 0) + v).toFixed(3);
+    if ((it.opts?.length ?? 0) < RARITY_OPTS[UNIQUE_RI]) it.opts = rollOptions(R, it.ilvl, UNIQUE_RI, it.opts ?? []); // 있던 옵션은 두고 모자란 만큼만 추가
+    it.uniqueV = UNIQUE_V;
     changed = true;
   }
   return changed;
@@ -602,7 +622,7 @@ export function sellPrice(it) {
 const PCT_KEYS = new Set(["crit", "aspd", "move", "dr", "atkPct", "critDmg", "mpRegen", "dmg", "heal", "hpPct", "defPct"]);
 /** 장착 장비 전체 합산 (서버 판정·클라이언트 표시 공용) */
 export function gearTotals(equip) {
-  const t = { atk: 0, atkPct: 0, def: 0, hp: 0, mp: 0, crit: 0, critDmg: 0, aspd: 0, move: 0, dmg: 0, dr: 0, hpRegen: 0, mpRegen: 0, heal: 0, hpPct: 0, defPct: 0, mythic: [], abyssEffects: [], vmods: {} };
+  const t = { atk: 0, atkPct: 0, def: 0, hp: 0, mp: 0, crit: 0, critDmg: 0, aspd: 0, move: 0, dmg: 0, dr: 0, hpRegen: 0, mpRegen: 0, heal: 0, hpPct: 0, defPct: 0, mythic: [], abyssEffects: [], uniqueEffects: [], vmods: {} };
   for (const it of Object.values(equip ?? {})) {
     if (!it) continue;
     // 부서진 장비(내구도 0)는 기본 능력치 30%만, 강화 보너스 없음
@@ -622,6 +642,7 @@ export function gearTotals(equip) {
     }
     if (it.mythic) t.mythic.push(it.mythic);
     if (Array.isArray(it.abyssEffects)) for (const k of it.abyssEffects) if (ABYSS_EFFECTS[k]) t.abyssEffects.push(k);
+    if (it.unique) { const k = uniqueEffectOf(it.unique); if (k && !t.uniqueEffects.includes(k)) t.uniqueEffects.push(k); }
   }
   t.atk = Math.round(t.atk); t.def = Math.round(t.def); t.hp = Math.round(t.hp); t.mp = Math.round(t.mp);
   return t;

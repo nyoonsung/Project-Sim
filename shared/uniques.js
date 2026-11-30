@@ -1,4 +1,5 @@
 // 보스 유니크 장비: 보스마다 하나, 그 보스를 잡았을 때만 0.3% 확률로 떨어진다.
+import { DUNGEONS } from "./zones.js";
 //  · 등급 "유니크": 기본 능력치 ×4.4, 추가 옵션 4개 + 보스 특징을 딴 고유 능력치(서명 능력치)
 //  · 강함은 '얻은 깊이'로 정해진다: 던전을 이어 붙인 누적 층(제1 던전 1~100 → 제2 101~130 → 베르단 131~230 → 왕릉 231~260 → 성좌 261~325)
 //  · 장착하면 2D·3D 캐릭터 외형에 보스 느낌이 입혀진다(무기 색·발광, 투구 장식, 갑옷 색·망토, 장신구 오라)
@@ -11,6 +12,36 @@ export const UNIQUE_DUNGEON_NAME = { 1: "제1 던전", 2: "제2 던전", 3: "베
 
 /** 누적 깊이(1~325) */
 export const uniqueDepth = (dungeon, floor) => Math.max(1, Math.min(UNIQUE_DEPTH_MAX, (UNIQUE_DEPTH_OFFSET[dungeon] ?? 0) + Math.max(1, Math.floor(floor || 1))));
+
+/**
+ * 보스 ID별 실제 출현 위치. 던전 맵의 구역 구성과 floorKind 규칙을 따라 계산한다.
+ * 제1~4 던전: 구역 중간 보스는 구역 5층, 주요 보스는 구역 10층.
+ * 성좌의 시련: 각 별자리의 5층에 수호성이 등장한다.
+ */
+export const UNIQUE_BOSS_LOCATIONS = (() => {
+  const locations = {};
+  for (const dungeon of Object.values(DUNGEONS)) {
+    const span = dungeon.span ?? 10;
+    dungeon.zones.forEach((zone, index) => {
+      const firstFloor = index * span + 1;
+      if (dungeon.id === 5) {
+        const bossId = zone.boss ?? zone.mid;
+        if (bossId) locations[bossId] = { dungeon: dungeon.id, floor: firstFloor + span - 1 };
+        return;
+      }
+      if (zone.mid) locations[zone.mid] = { dungeon: dungeon.id, floor: firstFloor + 4 };
+      if (zone.boss) locations[zone.boss] = { dungeon: dungeon.id, floor: firstFloor + span - 1 };
+    });
+  }
+  return Object.freeze(Object.fromEntries(Object.entries(locations).map(([bossId, loc]) => [
+    bossId,
+    Object.freeze({
+      ...loc,
+      depth: uniqueDepth(loc.dungeon, loc.floor),
+      dungeonName: UNIQUE_DUNGEON_NAME[loc.dungeon] ?? "던전",
+    }),
+  ])));
+})();
 /** 깊이 → 아이템 레벨(1~250): 제1 던전은 층 = 레벨, 그 뒤 던전들은 101~250에 이어서 배치 */
 export const uniqueIlvl = (depth, cap = 250) => {
   const d = Math.max(1, Math.min(UNIQUE_DEPTH_MAX, depth));
@@ -131,17 +162,40 @@ const LIST = [
   ["ab_virgo", "스피카의 이삭 별", "trinket", "zodiac", "#c0ffd0", "life"],
   ["ab_libra", "주벤엘게누비의 천칭", "offhand", "zodiac", "#e0e0ff", "arcane"],
   ["ab_scorpio", "안타레스의 붉은 독침", "weapon", "zodiac", "#ff3a3a", "precise"],
-  ["ab_sagittarius", "카우스의 별 사냥", "weapon", "zodiac", "#8ab8ff", "swift"],
+  ["ab_sagittarius", "카우스 아우스트랄리스의 별 사냥", "weapon", "zodiac", "#8ab8ff", "swift"],
   ["ab_capricorn", "데네브 알게디의 해류 망토", "armor", "zodiac", "#40c8b0", "life"],
   ["ab_aquarius", "사달멜리크의 생명수 병", "trinket", "zodiac", "#60d0ff", "life"],
   ["ab_pisces", "알리샤의 쌍어", "offhand", "zodiac", "#ff90d0", "swift"],
   ["ab_ophiuchus", "오피우코스의 별삼킨 뱀", "weapon", "zodiac", "#b070ff", "might"],
 ];
 
-/** 유니크 정의: id(=보스 id) → { id, name, slot, col, hi, dark, head, back, aura, flavor } */
+const ART = {
+  giant_slime:"slime-heart", skeleton_lord:"wraith-blade", goblin_chief:"war-chief-helm", ogre_king:"hide-cuirass",
+  rot_matron:"venom-sac", rot_queen:"rot-blossom", magma_golem:"magma-core", furnace_giant:"forge-pike",
+  frost_witch:"frost-tear", frost_lord:"glacier-plate", storm_harpy:"storm-plume", thunder_apostle:"thunder-lance",
+  fallen_inquisitor:"judgement-seal", fallen_archangel:"fallen-wings", clock_warden:"hourglass", machine_colossus:"gear-gauntlet",
+  abyss_maw:"abyss-fang", abyss_eye:"watching-eye", chaos_knight:"chaos-shard", dungeon_king:"dungeon-crown",
+  rift_harbinger:"rift-edge", scarlet_regent:"scarlet-robe", null_archivist:"null-codex", paradox_engine:"paradox-wheel",
+  eclipse_warden:"eclipse-crown", void_emperor:"void-mantle", abyss_watcher:"abyss-eye",
+  vb_rust_hunter:"rust-sigil", vb_erosion_lord:"erosion-plate", vb_snow_widow:"snow-veil",
+  vb_oblivion_queen:"oblivion-frost", vb_orrery_keeper:"orrery-orbit", vb_sealed_astrologer:"sealed-star",
+  vb_tide_caller:"tide-conch", vb_drowned_king:"drowned-crown", vb_mirage_twin:"mirage-prism",
+  vb_glass_sovereign:"glass-cuirass", vb_root_witch:"root-talisman", vb_slumber_titan:"ancient-bark",
+  vb_storm_herald:"storm-sigil", vb_spire_tyrant:"spire-bolt", vb_clock_mender:"clock-goggles",
+  vb_twisted_chronarch:"twisted-hand", vb_starless_shepherd:"starless-lantern", vb_night_devourer:"night-veil",
+  vb_heart_warden:"heart-helm", vb_island_heart:"island-heart",
+  tb_sarco_warden:"sarcophagus-seal", tb_tomb_keeper:"pharaoh-shroud", tb_memory_copier:"memory-folio",
+  tb_oblivion_judge:"oblivion-gavel", tb_inverse_captain:"inverse-mask", tb_memory_king:"memory-sword",
+  ab_aries:"ram-horn", ab_taurus:"bull-cuirass", ab_gemini:"twin-stars", ab_cancer:"crab-shell",
+  ab_leo:"lion-crown", ab_virgo:"wheat-star", ab_libra:"balance-scales", ab_scorpio:"scorpion-sting",
+  ab_sagittarius:"hunter-star", ab_capricorn:"sea-goat", ab_aquarius:"life-vial", ab_pisces:"twin-fish",
+  ab_ophiuchus:"serpent-star",
+};
+
+/** 유니크 정의: 보스의 이름·색·상징 문양을 아이콘과 장착 외형이 함께 사용한다. */
 export const UNIQUES = Object.fromEntries(LIST.map(([id, name, slot, th, col, flavor]) => {
   const t = TH[th];
-  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: t[3], back: t[4], aura: t[5], flavor: flavor ?? t[6] }];
+  return [id, { id, name, slot, theme: th, col: col ?? t[0], hi: t[1], dark: t[2], head: t[3], back: t[4], aura: t[5], flavor: flavor ?? t[6], art: ART[id] ?? (th + "-" + slot) }];
 }));
 
 /** 서명 능력치: 깊이에 따라 커진다 */
@@ -154,19 +208,41 @@ export function uniqueSignature(def, depth, ilvl) {
 export const flavorName = (def) => FLAVOR[def?.flavor]?.desc ?? "";
 
 /**
+ * 유니크 전용 특수 능력: 보스 성향마다 하나. 같은 계열의 심연 효과보다 강하다.
+ * (아이템에 저장하지 않고 보스 정의에서 바로 정해진다 → 이미 얻은 유니크도 그대로 적용)
+ */
+export const UNIQUE_EFFECTS = {
+  u_wrath: { flavor: "might", name: "보스의 분노", desc: "직접 공격 적중 시 15% 확률로 공격력 240% 추가 피해 (재사용 1초)" },
+  u_bulwark: { flavor: "guard", name: "불굴의 성채", desc: "받는 피해 -8%. HP 50% 이하로 떨어지면 최대 HP 30% 보호막 (재사용 15초)" },
+  u_gale: { flavor: "swift", name: "폭풍 질주", desc: "적 처치 시 5초간 이동 속도 +30%, 공격 속도 +20%, 주는 피해 +10%" },
+  u_ruin: { flavor: "precise", name: "파멸의 눈", desc: "치명타 피해 +30%p. 치명타 시 5초간 대상이 받는 피해 증가 표식 (재사용 2초)" },
+  u_pulse: { flavor: "life", name: "생명의 맥동", desc: "직접 공격 피해의 10%만큼 HP 회복 (초당 최대 HP 12% 제한), 적 처치 시 HP 6% 회복" },
+  u_overflow: { flavor: "arcane", name: "비전 범람", desc: "적 처치 시 HP·MP 12% 회복. 직접 공격 적중 시 MP 1% 회복 (초당 최대 MP 5% 제한)" },
+};
+const EFFECT_BY_FLAVOR = Object.fromEntries(Object.entries(UNIQUE_EFFECTS).map(([k, v]) => [v.flavor, k]));
+/** 이 유니크(보스 id)의 특수 능력 키 */
+export const uniqueEffectOf = (id) => EFFECT_BY_FLAVOR[UNIQUES[id]?.flavor] ?? null;
+
+/**
  * 장착한 유니크들이 캐릭터 외형에 주는 것 (2D·3D 공용, 클라이언트에서 사용)
  * ids: 장착한 유니크 보스 id 목록 → { tint?, acc: [[종류, 색]], weapon?: {col, hi, dark}, shield?: {col, hi, dark} }
  */
 export function uniqueSkin(ids) {
-  const out = { acc: [] };
+  const out = { acc: [], gear: [] };
   for (const id of ids ?? []) {
     const d = UNIQUES[id];
     if (!d) continue;
-    if (d.slot === "weapon") out.weapon = { col: d.col, hi: d.hi, dark: d.dark };
-    else if (d.slot === "offhand") { out.shield = { col: d.col, hi: d.hi, dark: d.dark }; out.acc.push(["runes", d.col]); }
-    else if (d.slot === "helmet") out.acc.push([d.head, d.head === "crown" ? d.hi : d.col]); // 왕관은 밝은 색이 잘 보인다
-    else if (d.slot === "armor") { out.tint = { m: mix(d.col, "#ffffff", 0.35), s: d.dark }; out.acc.push([d.back, d.back === "wings" ? d.col : d.dark]); }
-    else if (d.slot === "trinket") { out.acc.push([d.aura, d.col]); }
+    const piece = {
+      id: d.id, name: d.name, slot: d.slot, art: d.art, theme: d.theme,
+      col: d.col, hi: d.hi, dark: d.dark, head: d.head, back: d.back, aura: d.aura,
+    };
+    out.gear.push(piece);
+    if (d.slot === "weapon") out.weapon = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
+    else if (d.slot === "offhand") {
+      out.shield = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
+    } else if (d.slot === "armor") {
+      out.tint = { m: mix(d.col, "#ffffff", 0.28), s: d.dark };
+    }
   }
   return out;
 }

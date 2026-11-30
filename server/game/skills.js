@@ -796,6 +796,28 @@ export function onPlayerHit(room, u, t, dmg, crit, now, o) {
     }
   }
   if (o?.dot) return;
+  // 유니크 전용 특수 능력 (적중 시)
+  if (u.uniq?.size) {
+    if (u.uniq.has("u_wrath") && now >= (u.icd.get("u_wrath") ?? 0) && Math.random() < 0.15) {
+      u.icd.set("u_wrath", now + 1);
+      room.ev({ e: "fx", fx: "shadow/void-orb", x: t.x | 0, y: t.y | 0, s: 0.45 });
+      room.schedule(0.05, (t2) => dealDamage(room, u, t, { pow: 2.4, crit: "none", noProcs: true }, t2));
+    }
+    if (u.uniq.has("u_ruin") && crit && now >= (u.icd.get("u_ruin") ?? 0)) {
+      u.icd.set("u_ruin", now + 2);
+      applyStatus(room, u, t, { type: "huntmark", dur: 5 }, now);
+    }
+    if (u.uniq.has("u_pulse")) {
+      if (now - (u.uPulseWin?.t ?? -9) >= 1) u.uPulseWin = { t: now, n: 0 };
+      const v = Math.min(dmg * 0.10, u.maxHp * 0.12 - u.uPulseWin.n);
+      if (v > 0) { u.uPulseWin.n += v; heal(room, u, u, v, now, { noEvent: true }); }
+    }
+    if (u.uniq.has("u_overflow") && u.maxMp) {
+      if (now - (u.uFlowWin?.t ?? -9) >= 1) u.uFlowWin = { t: now, n: 0 };
+      const v = Math.min(u.maxMp * 0.01, u.maxMp * 0.05 - u.uFlowWin.n);
+      if (v > 0) { u.uFlowWin.n += v; u.mp = Math.min(u.maxMp, u.mp + v); }
+    }
+  }
   if (u.abyss?.has("rift_surge") && now >= (u.icd.get("a_rift_surge") ?? 0) && Math.random() < 0.12) {
     u.icd.set("a_rift_surge", now + 1.2);
     room.ev({ e: "fx", fx: "shadow/void-orb", x: t.x | 0, y: t.y | 0, s: 0.38 });
