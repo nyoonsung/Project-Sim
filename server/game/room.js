@@ -86,8 +86,23 @@ export class Room {
     this.flowMeta = new Map();
     this.flowAt = 0;
     this.mobGrid = null;
+    this.mobBuckets = new Map();
+    this.mobBucketPool = [];
+    this.mobBucketUsed = 0;
     this.projectileGrid = null;
+    this.projectileBuckets = new Map();
+    this.projectileBucketPool = [];
+    this.projectileBucketUsed = 0;
     this.projectileCandidates = [];
+    this.flushBuckets = new Map();
+    this.flushBucketPool = [];
+    this.flushBucketUsed = 0;
+    this.flushBossIndices = [];
+    this.flushGridCell = 256;
+    this.areaKeep = [];
+    this.zoneKeep = [];
+    this.lootSnapshot = [];
+    this.lootOwners = new Map();
     this.tickUnitBuffer = [];
     this.total = 0;
     this.killed = 0;
@@ -743,7 +758,9 @@ export class Room {
     if (this.wave && this.wave.spawned >= this.total && !this.exitOpen && now >= (this.rescueAt ?? 0)) { this.rescueAt = now + 8; this.rescueStragglers(); }
     if (this.map.traps?.length) this.tickTraps(now);
     for (const u of this.players.values()) this.tickPlayer(u, now);
-    this.rebuildMobGrid();
+    // 몬스터 공간 분할은 던전 AI에서만 필요하다. 마을·PVP는 매 틱 빈 Map을 만들지 않는다.
+    if (this.kind === "dungeon") this.rebuildMobGrid();
+    else this.mobGrid = null;
     // 틱 도중 소환·삭제되는 유닛이 있어도 현재 틱의 순회 목록을 고정한다.
     // 틱 도중 소환·삭제되는 유닛이 있어도 현재 틱의 순회 목록을 고정하되 배열은 재사용한다.
     const snapshot = this.tickUnitBuffer;
@@ -759,7 +776,8 @@ export class Room {
       else if (u.dummy) this.tickDummy(u, now);
     }
     // 투사체 충돌은 이동·AI가 끝난 최신 좌표로 만든 공간 그리드에서 후보만 검사한다.
-    this.rebuildProjectileGrid();
+    if (this.projectiles.length) this.rebuildProjectileGrid();
+    else this.projectileGrid = null;
     this.tickProjectiles(now);
     this.tickAreas(now);
     this.tickZones(now);
@@ -1082,8 +1100,12 @@ export class Room {
     return a;
   }
   tickAreas(now) {
-    const keep = [];
-    for (const a of this.areas) {
+    const areas = this.areas;
+    if (!areas.length) return;
+    const keep = this.areaKeep;
+    keep.length = 0;
+    for (let i = 0; i < areas.length; i++) {
+      const a = areas[i];
       if (now >= a.fireAt) {
         a.fire(now, a);
         if (a.team === "m" && this.bossId && a.shape && a.ticksLeft === (a.ticks ?? 1)) this.heartcoreCheck(a, now);
@@ -1091,7 +1113,8 @@ export class Room {
         if (a.ticksLeft > 0) { a.fireAt = now + (a.interval ?? 0.5); keep.push(a); }
       } else keep.push(a);
     }
-    this.areas = keep;
+    areas.length = 0;
+    for (let i = 0; i < keep.length; i++) areas.push(keep[i]);
   }
   /** 심장부의 수식어: 보스 예고 공격을 아슬아슬하게 피하면 다음 공격 강화 */
   heartcoreCheck(a, now) {
@@ -1161,24 +1184,36 @@ export class Room {
     return z;
   }
   tickZones(now) {
-    const keep = [];
-    for (const z of this.zones) {
+    const zones = this.zones;
+    if (!zones.length) return;
+    const keep = this.zoneKeep;
+    keep.length = 0;
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
       if (z.follow) { const f = this.units.get(z.follow); if (!f || f.dead) z.until = 0; else { z.x = f.x; z.y = f.y; } }
       if (z.endOnMove) { const f = this.units.get(z.owner); if (!f || f.dead || Math.hypot(f.x - z.sx, f.y - z.sy) > 6) z.until = 0; }
       if (now >= z.until) { this.ev({ e: "zonex", id: z.id }); z.onEnd?.(now); continue; }
       if (now >= z.next) { z.next = now + z.interval; z.tick(now, z); }
       keep.push(z);
     }
-    this.zones = keep;
+    zones.length = 0;
+    for (let i = 0; i < keep.length; i++) zones.push(keep[i]);
   }
 
   // ── 전리품 (주인만 보이고 주인만 줍는다)
   tickLoot(now) {
     if (this.tickN % 4) return;
     this.tickChest(now);
-    for (const l of [...this.loot.values()]) {
+    if (!this.loot.size) return;
+    const owners = this.lootOwners;
+    owners.clear();
+    for (const p of this.players.values()) owners.set(p.userId, p);
+    const snapshot = this.lootSnapshot;
+    snapshot.length = 0;
+    for (const l of this.loot.values()) snapshot.push(l);
+    for (const l of snapshot) {
       if (now > l.until) { this.loot.delete(l.id); continue; }
-      const p = [...this.players.values()].find((q) => q.userId === l.owner);
+      const p = owners.get(l.owner);
       if (!p || p.dead) continue;
       if (Math.hypot(p.x - l.x, p.y - l.y) < 30) {
         if (this.world.pickup(p, l.item)) {
@@ -1189,38 +1224,60 @@ export class Room {
     }
   }
 
-  // 몬스터 충돌 계산 공간 분할: 주변 셀만 검사해 군집 상황의 O(n²) 비용을 줄인다.
+  // 몬스터 공간 분할. Map과 셀 배열을 재사용해 20Hz GC 할당을 줄인다.
   rebuildMobGrid() {
-    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = new Map();
+    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = this.mobBuckets;
+    for (let i = 0; i < this.mobBucketUsed; i++) this.mobBucketPool[i].length = 0;
+    buckets.clear();
+    this.mobBucketUsed = 0;
+    let count = 0;
     for (const u of this.units.values()) {
       if (u.team !== "m" || u.dead || u.type === "d") continue;
-      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell);
-      const key = cy * cols + cx;
-      let a = buckets.get(key); if (!a) buckets.set(key, (a = []));
+      count++;
+      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell), key = cy * cols + cx;
+      let a = buckets.get(key);
+      if (!a) {
+        a = this.mobBucketPool[this.mobBucketUsed] ?? (this.mobBucketPool[this.mobBucketUsed] = []);
+        a.length = 0; this.mobBucketUsed++; buckets.set(key, a);
+      }
       a.push(u);
     }
-    this.mobGrid = { cell, cols, buckets, tick: this.tickN };
+    this.mobGrid = count ? { cell, cols, buckets, tick: this.tickN } : null;
   }
-  nearbyMobs(x, y, radius = 96) {
+  // AI 주변 몬스터 조회: 후보 배열을 만들지 않는다.
+  forEachNearbyMob(x, y, radius, visit) {
     const g = this.mobGrid;
-    if (!g) return this.units.values();
+    if (!g) {
+      for (const u of this.units.values()) if (u.team === "m" && !u.dead && u.type !== "d") visit(u);
+      return;
+    }
     const { cell, cols, buckets } = g;
     const x0 = Math.floor((x - radius) / cell), x1 = Math.floor((x + radius) / cell);
     const y0 = Math.floor((y - radius) / cell), y1 = Math.floor((y + radius) / cell);
-    const out = [];
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
-      const a = buckets.get(cy * cols + cx); if (a) for (const u of a) out.push(u);
+      const a = buckets.get(cy * cols + cx);
+      if (a) for (let i = 0; i < a.length; i++) visit(a[i]);
     }
+  }
+  nearbyMobs(x, y, radius = 96) {
+    const out = [];
+    this.forEachNearbyMob(x, y, radius, (u) => out.push(u));
     return out;
   }
-  // 투사체용 공간 그리드: 플레이어·몬스터·보스·장치를 모두 넣어 전수 충돌검사를 피한다.
+  // 투사체 그리드도 Map·셀 배열 풀을 재사용한다.
   rebuildProjectileGrid() {
-    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = new Map();
+    const cell = 96, cols = Math.ceil((this.map.w * TILE) / cell), buckets = this.projectileBuckets;
+    for (let i = 0; i < this.projectileBucketUsed; i++) this.projectileBucketPool[i].length = 0;
+    buckets.clear();
+    this.projectileBucketUsed = 0;
     for (const u of this.units.values()) {
       if (u.dead) continue;
-      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell);
-      const key = cy * cols + cx;
-      let a = buckets.get(key); if (!a) buckets.set(key, (a = []));
+      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell), key = cy * cols + cx;
+      let a = buckets.get(key);
+      if (!a) {
+        a = this.projectileBucketPool[this.projectileBucketUsed] ?? (this.projectileBucketPool[this.projectileBucketUsed] = []);
+        a.length = 0; this.projectileBucketUsed++; buckets.set(key, a);
+      }
       a.push(u);
     }
     this.projectileGrid = { cell, cols, buckets };
@@ -1279,11 +1336,21 @@ export class Room {
   /** 대상 플레이어 쪽으로 가는 방향 (흐름장) */
   pathDir(m, target) {
     const f = target.type === "p" ? this.flowOf(target) : null;
-    // 몸통 양옆 두 줄 모두 뚫려 있을 때만 직진 (가운데만 보고 직진하다 모서리에 끼던 문제), 오래 못 움직였으면 무조건 길찾기
-    // 한 번 끼이면 3초 동안은 길찾기 유지 (예전엔 직진↔길찾기를 왔다 갔다 하며 제자리에 멈춰 있었음)
     if (m.stuckFor > 0.6) m.pathUntil = this.now + 3;
     const stuck = this.now < (m.pathUntil ?? 0);
-    if (target.type !== "p" || !f || (!stuck && clearPath(this.map, m, target))) {
+    if (target.type === "p" && f) {
+      const movedTarget = Math.hypot(target.x - (m._pathTargetX ?? target.x), target.y - (m._pathTargetY ?? target.y)) > 32;
+      const movedSelf = Math.hypot(m.x - (m._pathSelfX ?? m.x), m.y - (m._pathSelfY ?? m.y)) > 24;
+      if (this.now >= (m._pathProbeAt ?? 0) || m._pathTargetId !== target.id ||
+          m._pathDoorsOpen !== !!this.map.doorsOpen || m._pathStuck !== stuck || movedTarget || movedSelf) {
+        m._pathProbeAt = this.now + 0.12;
+        m._pathTargetId = target.id; m._pathDoorsOpen = !!this.map.doorsOpen; m._pathStuck = stuck;
+        m._pathTargetX = target.x; m._pathTargetY = target.y;
+        m._pathSelfX = m.x; m._pathSelfY = m.y;
+        m._pathDirect = !stuck && clearPath(this.map, m, target);
+      }
+    }
+    if (target.type !== "p" || !f || (!stuck && m._pathDirect)) {
       return Math.atan2(target.y - m.y, target.x - m.x);
     }
     const { w } = this.map;
@@ -1373,8 +1440,27 @@ export class Room {
   }
 
   // ── 스냅샷 전송
+  rebuildFlushGrid(units) {
+    const cell = this.flushGridCell, buckets = this.flushBuckets, pool = this.flushBucketPool;
+    for (let i = 0; i < this.flushBucketUsed; i++) pool[i].length = 0;
+    buckets.clear();
+    this.flushBucketUsed = 0;
+    const bosses = this.flushBossIndices;
+    bosses.length = 0;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u.type === "b") { bosses.push(i); continue; }
+      const cx = Math.floor(u.x / cell), cy = Math.floor(u.y / cell), key = (cy << 16) ^ (cx & 0xffff);
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = pool[this.flushBucketUsed] ?? (pool[this.flushBucketUsed] = []);
+        bucket.length = 0; this.flushBucketUsed++; buckets.set(key, bucket);
+      }
+      bucket.push(i);
+    }
+  }
+
   flush() {
-    // 관심 범위: 화면 효과(이펙트·피해 숫자·시전 등)는 근처 사람에게만 보냄 → 사람이 많아도 각자 받는 양이 거의 그대로
     let evAll = null, evParts = null;
     if (this.events.length) {
       evParts = this.events.map((e) => {
@@ -1385,7 +1471,6 @@ export class Room {
       if (this.players.size <= 1 || evParts.every((p) => p.x == null)) { evAll = evParts.map((p) => p.s).join(","); evParts = null; }
     }
     this.events.length = 0;
-    // 유닛별 상태 문자열은 틱마다 한 번만 만들고, 받는 사람마다는 비교만 (배열로 들고 있어 순회가 가벼움)
     const us = this._fu ?? (this._fu = []), strs = this._fs ?? (this._fs = []);
     us.length = 0; strs.length = 0;
     for (const u of this.units.values()) {
@@ -1402,41 +1487,59 @@ export class Room {
       us.push(u); strs.push(`[${u.id},${u.x | 0},${u.y | 0},${Math.round((u.facing ?? 0) * 100)},${hp},${flags}]`);
     }
     const crowd = this.players.size > 8, busy = this.players.size > 30;
+    const useFlushGrid = this.players.size >= 12 && !this.partyId;
+    if (useFlushGrid) this.rebuildFlushGrid(us);
     for (const p of this.players.values()) {
       const s = p.session;
-      // 플레이어마다 '마지막으로 보낸 상태'를 기억해서 바뀐 유닛만 보냄 (2초마다 전체)
       if (s.sentRoom !== this) { s.sentRoom = this; s.sent = new Map(); }
       const sent = s.sent, full = (this.tickN + p.id) % 40 === 0;
-      const near = [];
+      const near = s._nearBuffer ?? (s._nearBuffer = []);
+      near.length = 0;
       const px = p.x, py = p.y, pid = p.id, tk = this.tickN, party = !!this.partyId;
-      for (let i = 0; i < us.length; i++) {
-        const u = us[i], isP = u.type === "p";
+      const inView = (u) => {
+        if (u === p || u.type === "b" || (u.type === "p" && party)) return true;
         const ax = Math.abs(u.x - px), ay = Math.abs(u.y - py);
-        // 아주 붐비면 화면(가로 640·세로 모드 높이 포함) 밖의 다른 플레이어는 보내지 않음
-        const inView = u === p || u.type === "b" || (isP && party) || (busy && isP ? ax < 480 && ay < 520 : ax < VIEW + 100 && ay < VIEW);
-        if (!inView) { if (sent.has(u.id)) sent.delete(u.id); continue; }
-        // 사람이 많으면(8명 초과) 다른 플레이어 위치는 0.1초마다(번갈아) — 화면에선 부드럽게 이어 그려서 티가 거의 안 남
-        // 아주 붐비면(30명 초과) 멀리 있는 사람일수록 더 드물게 (가까이 0.1초 · 중간 0.15초 · 멀리 0.25초)
+        return busy && u.type === "p" ? ax < 480 && ay < 520 : ax < VIEW + 100 && ay < VIEW;
+      };
+      for (const id of sent.keys()) {
+        const u = this.units.get(id);
+        if (!u || (u.dead && u.type !== "p") || !inView(u)) sent.delete(id);
+      }
+      const visit = (i) => {
+        const u = us[i];
+        if (!inView(u)) return;
+        const isP = u.type === "p";
         if (crowd && isP && u !== p && !full) {
-          const far = ax > ay ? ax : ay;
+          const ax = Math.abs(u.x - px), ay = Math.abs(u.y - py), far = ax > ay ? ax : ay;
           const every = !busy || far < 300 ? 2 : far < 600 ? 3 : 5;
-          if ((tk + u.id + pid) % every) continue;
+          if ((tk + u.id + pid) % every) return;
         }
         const str = strs[i];
         if (full || sent.get(u.id) !== str) { near.push(str); sent.set(u.id, str); }
+      };
+      if (useFlushGrid) {
+        const cell = this.flushGridCell, buckets = this.flushBuckets;
+        const x0 = Math.floor((px - VIEW - 100) / cell), x1 = Math.floor((px + VIEW + 100) / cell);
+        const y0 = Math.floor((py - VIEW) / cell), y1 = Math.floor((py + VIEW) / cell);
+        for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+          const bucket = buckets.get((cy << 16) ^ (cx & 0xffff));
+          if (bucket) for (let i = 0; i < bucket.length; i++) visit(bucket[i]);
+        }
+        const bosses = this.flushBossIndices;
+        for (let i = 0; i < bosses.length; i++) visit(bosses[i]);
+      } else {
+        for (let i = 0; i < us.length; i++) visit(i);
       }
-      if (full) for (const id of sent.keys()) if (!this.units.has(id)) sent.delete(id);
       let evs = evAll;
       if (evParts) {
-        const mine = [];
+        const mine = s._eventBuffer ?? (s._eventBuffer = []);
+        mine.length = 0;
         let others = 0;
         for (const q of evParts) {
-          if (q.x == null || q.who === p.id) { mine.push(q.s); continue; } // 전체 알림·나와 관련된 것은 항상
-          // 레이드·파티 보스전은 파티원의 피해 이벤트를 거리와 관계없이 파티 전체에 동기화한다.
+          if (q.x == null || q.who === p.id) { mine.push(q.s); continue; }
           if (this.partyId && q.dmg && this.players.has(q.who)) { mine.push(q.s); continue; }
           const dx = Math.abs(q.x - p.x), dy = Math.abs(q.y - p.y);
           if (dx >= EV_RANGE_X || dy >= EV_RANGE_Y) continue;
-          // 붐빌 때: 남의 피해 숫자는 가까운 것만, 남의 화면 효과는 틱당 최대 개수까지
           if (crowd && q.dmg && (dx > 420 || dy > 300)) continue;
           if (crowd && ++others > CROWD_EV_CAP) continue;
           mine.push(q.s);
@@ -1444,10 +1547,9 @@ export class Room {
         evs = mine.length ? mine.join(",") : null;
       }
       if (evs) evs = "[" + evs + "]";
-      // 이벤트와 위치를 한 메시지로 (틱당 1개). 바뀐 게 하나도 없으면 아예 안 보냄
       if (evs || near.length || s.sentAck !== p.lastSeq) {
         s.sentAck = p.lastSeq;
-        s.send(`{"t":"s","k":${this.tickN},"a":${p.lastSeq},"e":[${near.join(",")}]${evs ? `,"v":${evs}` : ""}}`);
+        s.send('{"t":"s","k":' + this.tickN + ',"a":' + p.lastSeq + ',"e":[' + near.join(",") + ']' + (evs ? ',"v":' + evs : '') + '}');
       }
       if (s.meDirty || this.tickN % 4 === 0) { s.sendMe(); s.meDirty = false; }
     }

@@ -121,43 +121,57 @@ export const D2_BOSS_SIGNATURES = Object.freeze({
 function pickTarget(room, m, now) {
   if (m.tauntBy && now < m.tauntBy.until) {
     const t = room.units.get(m.tauntBy.id);
-    if (t && !t.dead) return t;
+    if (t && !t.dead) { m._targetId = t.id; m._targetUntil = now + 0.12; return t; }
+  }
+  if (now < (m._targetUntil ?? 0)) {
+    const cached = m._targetId == null ? null : room.units.get(m._targetId);
+    if (m._targetId == null) return null;
+    if (cached && !cached.dead && !cached.ghost && !cached.buffs?.has("stealth")) return cached;
+    m._targetUntil = 0;
   }
   let best = null, bv = -1;
   for (const [id, v] of m.threat) {
     const p = room.units.get(id);
     if (!p || p.dead || p.ghost) { m.threat.delete(id); continue; }
-    if (p.buffs?.has("stealth")) continue; // 은신(어쌔신 암행)
+    if (p.buffs?.has("stealth")) continue;
     if (v > bv) { bv = v; best = p; }
   }
-  if (best) return best;
-  if (!m.aggro || !best) {
+  if (!best) {
     for (const p of room.players.values()) {
       if (p.dead || p.ghost || p.buffs?.has("stealth")) continue;
       const d = Math.hypot(p.x - m.x, p.y - m.y);
-      if (d < (m.aggro ? 900 : 250) && (m.aggro || lineOfSight(room.map, m.x, m.y, p.x, p.y))) {
-        if (!best || d < Math.hypot(best.x - m.x, best.y - m.y)) best = p;
-      }
+      if (d < (m.aggro ? 900 : 250) && (m.aggro || lineOfSight(room.map, m.x, m.y, p.x, p.y)) &&
+          (!best || d < Math.hypot(best.x - m.x, best.y - m.y))) best = p;
     }
     if (best) {
       m.aggro = true;
       m.threat.set(best.id, 1);
-      // 무리 어그로
-      for (const o of room.units.values()) if (o.team === "m" && !o.aggro && !o.dummy && Math.hypot(o.x - m.x, o.y - m.y) < 140) { o.aggro = true; o.threat.set(best.id, 0.5); }
+      const aggroPack = (o) => {
+        if (o !== m && !o.aggro && !o.dummy && Math.hypot(o.x - m.x, o.y - m.y) < 140) {
+          o.aggro = true;
+          o.threat.set(best.id, 0.5);
+        }
+      };
+      if (room.forEachNearbyMob) room.forEachNearbyMob(m.x, m.y, 140, aggroPack);
+      else for (const o of room.units.values()) if (o.team === "m" && !o.dead && o.type !== "d") aggroPack(o);
     }
   }
+  m._targetId = best?.id ?? null;
+  m._targetUntil = now + 0.15;
   return best;
 }
 
 function separate(room, m) {
-  for (const o of room.nearbyMobs ? room.nearbyMobs(m.x, m.y, m.r + 72) : room.units.values()) {
-    if (o === m || o.team !== "m" || o.dead || o.type === "d") continue;
+  const visit = (o) => {
+    if (o === m || o.team !== "m" || o.dead || o.type === "d") return;
     const dx = m.x - o.x, dy = m.y - o.y, d = Math.hypot(dx, dy), min = m.r + o.r - 2;
     if (d > 0 && d < min) {
       const push = (min - d) * 0.35;
       [m.x, m.y] = moveCircle(room.map, m.x, m.y, (dx / d) * push, (dy / d) * push, m.r * 0.8);
     }
-  }
+  };
+  if (room.forEachNearbyMob) room.forEachNearbyMob(m.x, m.y, m.r + 72, visit);
+  else for (const o of room.units.values()) visit(o);
 }
 
 function moveToward(room, m, ang, speed, dt) {
