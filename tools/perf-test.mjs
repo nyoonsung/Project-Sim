@@ -81,6 +81,25 @@ const map = {
   const firstArray = candidates;
   const next = room.nearbyUnits(centerX + 2, centerY, queryRadius);
   assert.equal(next, firstArray, "candidate array should be reused instead of allocated per step");
+
+  // 매 틱 공간 그리드의 Map·셀 배열을 재사용해 전투 중 반복 할당과 GC를 줄인다.
+  const projectileBuckets = room.projectileGrid.buckets;
+  const firstProjectileKey = projectileBuckets.keys().next().value;
+  const firstProjectileBucket = projectileBuckets.get(firstProjectileKey);
+  room.rebuildProjectileGrid();
+  assert.equal(room.projectileGrid.buckets, projectileBuckets, "projectile grid Map reused");
+  assert.equal(room.projectileGrid.buckets.get(firstProjectileKey), firstProjectileBucket, "projectile bucket reused");
+
+  room.rebuildMobGrid();
+  const mobBuckets = room.mobGrid.buckets;
+  const mobBucketKey = mobBuckets.keys().next().value;
+  const mobBucket = mobBuckets.get(mobBucketKey);
+  const mobs = room.nearbyMobs(centerX, centerY, queryRadius);
+  const nextMobs = room.nearbyMobs(centerX + 2, centerY, queryRadius);
+  assert.equal(nextMobs, mobs, "mob query candidate array reused");
+  room.rebuildMobGrid();
+  assert.equal(room.mobGrid.buckets, mobBuckets, "mob grid Map reused");
+  assert.equal(room.mobGrid.buckets.get(mobBucketKey), mobBucket, "mob bucket reused");
 }
 
 console.log("PERFORMANCE SPATIAL / FLOW CACHE TESTS: ALL PASS");

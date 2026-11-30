@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { Room } from "../server/game/room.js";
 import { makeFloor, makeVerdanTown, makeTown } from "../server/game/dungeon.js";
-import { makePlayerUnit, newCharacter, refreshStats, availableSkills, sanitizeChar, gainXp } from "../server/game/player.js";
+import { makePlayerUnit, newCharacter, refreshStats, availableSkills, sanitizeChar, gainXp, INV_SIZE } from "../server/game/player.js";
 import { SKILL_LIST, SKILLS } from "../shared/skills.js";
 import { PATHS, TIER_LEVEL, CLASS2_LEVEL, pathsFor } from "../shared/classes2.js";
 import { CLASS_INFO, xpToNext } from "../shared/classes.js";
@@ -11,7 +11,7 @@ import { MAX_LEVEL, SKILL_SLOTS } from "../shared/constants.js";
 import { deriveStats, CLASS_DMG } from "../shared/stats.js";
 import { MONSTERS, BOSSES, zoneOf, floorKind, monsterStats, bossStats, DUNGEONS, VERDAN_ZONES, TOMB_ZONES, effLevel, TOMB_BALANCE, erdenBossScale, REGION_BOSS_STAT_MULTIPLIERS } from "../shared/zones.js";
 import { TOMB_BOSS_PATTERN } from "../server/game/ai.js";
-import { rollVerdanItem, VMODS, gearTotals, makeClassRelic, canEquip, craftVerdanItem, VMATS, RARITIES } from "../shared/items.js";
+import { rollVerdanItem, VMODS, gearTotals, makeClassRelic, makeItem, canEquip, craftVerdanItem, VMATS, RARITIES } from "../shared/items.js";
 import { simulate } from "./sim.js";
 
 const ok = (msg) => console.log("✓ " + msg);
@@ -262,11 +262,30 @@ ok("베르단 수식어 10종 · 공방 제작(전설/신화) · 레벨 250 직�
   assert.equal(s.unit.room, world.town2, "지하왕릉은 베르단 100층 돌파 후");
   world.enterDungeon(s, 1, 1);
   assert.equal(s.unit.room, world.town2, "에르덴 던전은 에르덴 섬에서만");
-  // 250 보상
+  // 250 보상: 2차 전직 경로가 있어도 1차 직업(sword)의 무기를 지급해야 한다.
+  assert.equal(s.char.firstClass, "sword");
   s.char.level = 249; s.char.xp = xpToNext(249) - 1;
   gainXp(s.unit.room ?? world.town2, s.unit, 10);
   assert.equal(s.char.level, 250);
-  assert.ok(s.char.reward250 && s.char.inv.some((it) => it.relic === "class250"), "레벨 250 직업 전용 아이템");
+  const swordRelic = s.char.inv.find((it) => it.relic === "class250");
+  assert.ok(s.char.reward250 && swordRelic, "레벨 250 직업 전용 아이템");
+  assert.equal(swordRelic.classRelic, "sword");
+  assert.equal(swordRelic.name, "황혼을 가르는 검");
+  // 가방이 가득 차 보상을 보류한 2차 전직 캐릭터는 한 칸 비우면 자동으로 받는다.
+  const full = mk(9002, 250);
+  full.char.cls = "mage"; full.char.firstClass = "mage"; full.char.cls2 = "warlock";
+  refreshStats(full.unit);
+  full.char.inv = Array.from({ length: INV_SIZE }, (_, i) => {
+    const it = makeItem({ slot: "weapon", type: "staff", rarity: "일반", ilvl: 1 });
+    it.uid = 10000 + i; return it;
+  });
+  world.grantReward250(full);
+  assert.equal(full.char.reward250, false, "가방이 가득 차면 아직 수령하지 않음");
+  world.sell(full, full.char.inv[0].uid);
+  const mageRelic = full.char.inv.find((it) => it.relic === "class250");
+  assert.ok(full.char.reward250 && mageRelic, "판매로 공간을 만들면 보상 자동 지급");
+  assert.equal(mageRelic.classRelic, "mage");
+  assert.equal(mageRelic.name, "삼원의 성좌 지팡이");
   // 돌아가는 배
   const b2 = npcAt(world.town2, "boatman2");
   s.unit.x = b2.x; s.unit.y = b2.y + 10;
@@ -281,7 +300,10 @@ ok("선착장 → 베르단 입도(Lv.150+심연 공물 1회) · 2차 전직소 
 {
   const old = { name: "o", level: 120, cls: "mage", cls2: "darkknight", island: "verdan" };
   const c = sanitizeChar(old, "o");
-  assert.equal(c.cls2, null); assert.equal(c.island, "erden"); assert.equal(c.best3, 0); assert.ok(c.mats && c.sigils);
+  assert.equal(c.cls2, null); assert.equal(c.island, "erden"); assert.equal(c.best3, 0); assert.equal(c.firstClass, "mage"); assert.ok(c.mats && c.sigils);
+  const oldSecondJob = sanitizeChar({ name: "w", level: 250, cls: "mage", cls2: "warlock" }, "w");
+  assert.equal(oldSecondJob.cls2, "warlock");
+  assert.equal(oldSecondJob.firstClass, "mage", "구형 2차 전직 세이브도 1차 직업 기록 복구");
 }
 ok("세이브 호환");
 

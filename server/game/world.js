@@ -184,6 +184,8 @@ export class World {
     s.send({ t: "hello", name: u.username, char: this.publicChar(s), announce: this.announcement, serverTime: Date.now() });
     this.sendPvpTop(s);
     if (!this.tryResume(s)) this.townOf(s).addPlayer(s.unit);
+    // 기존 250레벨 세이브에서 누락된 보상도 접속 시 복구한다.
+    this.grantReward250(s);
     this.save(s);
     this.broadcastSys(`${u.username}님이 접속했어요.`, "join");
   }
@@ -674,6 +676,7 @@ export class World {
     u.status.clear(); u.buffs.clear(); u.shield = null;
     const town = this.townOf(s);
     town.addPlayer(u);
+    this.grantReward250(s); // 가방 공간 부족으로 보류된 보상도 마을 귀환 시 재확인
     if (text) s.notice(text);
     this.save(s);
     // 새로 밝힌 별의 이야기는 아스트라엘에 돌아오는 순간 펼쳐짐 (보스 재도전·패배 귀환이어도)
@@ -1018,6 +1021,7 @@ export class World {
     if (s.unit.room !== this.town2 || !this.nearNpc(s, "class2_master", 120)) return s.notice("2차 전직은 베르단 섬 2차 전직소에서만 할 수 있어요.");
     const why = canClass2(c, path);
     if (why) return s.notice(why);
+    c.firstClass = PATHS[path].base;
     c.cls2 = path;
     c.skills = defaultLoadout2(c);
     s.unit.r2 = 0;
@@ -1028,8 +1032,10 @@ export class World {
     s.unit.room.ev({ e: "fx", fx: "holy/resurrection", x: s.unit.x | 0, y: s.unit.y | 0 });
     s.unit.room.ev({ e: "add", ...s.unit.room.describe(s.unit) });
     this.broadcastSys(`✨ ${s.name}님이 ${PATHS[path].name}(으)로 2차 전직했어요!`, "rank");
-    itemLog(s.userId, "class2_change", { path });
+    itemLog(s.userId, "class2_change", { path, firstClass: c.firstClass });
     this.save(s);
+    // 이미 250레벨인 상태에서 2차 전직한 캐릭터도 보상 대상인지 확인한다.
+    this.grantReward250(s);
   }
   /** 베르단 공방: 재료 30 + 지역 각인 1 + 골드 → 원하는 부위·수식어의 전설 장비 (섬 심장핵을 더하면 신화) */
   craft(s, m) {
@@ -1058,17 +1064,39 @@ export class World {
     this.sendChar(s);
     this.save(s);
   }
-  /** 레벨 250: 현재 직업 전용 아이템 1개 (가방이 가득하면 비울 때까지 보류) */
+  /** 레벨 250: 1차 직업 기록에 맞는 고유 심연 무기 1개 (가방이 가득하면 보류 후 자동 재확인) */
   grantReward250(s) {
-    const c = s.char;
-    if (c.reward250 || c.level < MAX_LEVEL) return;
-    if (c.inv.length >= INV_SIZE) { if (!s.reward250Warned) { s.reward250Warned = true; s.notice("레벨 250 보상을 받으려면 가방을 한 칸 비워 주세요. 마을에 돌아가면 다시 지급돼요."); } return; }
-    const it = makeClassRelic(c.cls, MAX_LEVEL);
+    const c = s?.char;
+    if (!c || c.level < MAX_LEVEL || c.reward250) return;
+    // cls2는 2차 경로 코드다. 무기 종류와 이름은 반드시 1차 직업 기록(firstClass)으로 결정한다.
+    const firstClass = c.firstClass && CLASS_INFO[c.firstClass]
+      ? c.firstClass
+      : (PATHS[c.cls2]?.base ?? c.cls);
+    if (!CLASS_INFO[firstClass]) return;
+    c.firstClass = firstClass;
+    // 기존 저장 데이터에 보상 아이템만 있고 지급 플래그가 빠진 경우 중복 지급하지 않는다.
+    const existing = [...Object.values(c.equip ?? {}), ...(c.inv ?? [])]
+      .find((it) => it?.relic === "class250" && it.classRelic === firstClass);
+    if (existing) {
+      c.reward250 = true;
+      c.reward250Class = firstClass;
+      this.save(s);
+      return;
+    }
+    if (c.inv.length >= INV_SIZE) {
+      if (!s.reward250Warned) {
+        s.reward250Warned = true;
+        s.notice("레벨 250 직업 전용 무기를 받으려면 가방을 한 칸 비워 주세요. 공간이 생기면 자동으로 지급돼요.");
+      }
+      return;
+    }
+    const it = makeClassRelic(firstClass, MAX_LEVEL);
     if (!it) return;
     ensureAbyss(it); ensureDur(it);
     if (!this.pickup(s.unit, it)) return;
     c.reward250 = true;
-    itemLog(s.userId, "reward250", { item: it.name, cls: c.cls });
+    c.reward250Class = firstClass;
+    itemLog(s.userId, "reward250", { item: it.name, cls: firstClass, cls2: c.cls2 ?? null });
     this.broadcastSys(`👑 ${s.name}님이 레벨 250에 도달해 [${it.name}]을(를) 받았어요!`, "legend");
     this.sendChar(s);
     this.save(s);
@@ -1154,6 +1182,7 @@ export class World {
     c.unspent += Object.values(c.stats).reduce((a, b) => a + b, 0);
     c.stats = {};
     c.cls = cls;
+    c.firstClass = cls;
     // 새 직업 기본 스킬 세트: 1번 칸 직업 기본 공격, 2~6번 칸 지금 쓸 수 있는 직업 스킬, 7번 대시, 8번 응급처치
     c.skills = defaultLoadout(c);
     s.unit.ki = 0; s.unit.holy = 0; s.unit.parts = 0; s.unit.gap = 0;
@@ -1250,6 +1279,7 @@ export class World {
     refreshStats(s.unit);
     s.unit.room?.ev({ e: "add", ...s.unit.room.describe(s.unit) });
     this.sendChar(s);
+    this.grantReward250(s);
   }
   unequip(s, slot) {
     const c = s.char;
@@ -1276,6 +1306,7 @@ export class World {
     if (["전설", "신화", "심연", "유니크"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
     this.sendChar(s);
     s.notice(`${it.name ?? "아이템"}을(를) ${g.toLocaleString()}G에 팔았어요.`);
+    this.grantReward250(s);
   }
   /** 일괄 판매: 잠긴 아이템과 이미 사라진 UID는 건너뜀 */
   sellMany(s, uids) {
@@ -1297,6 +1328,7 @@ export class World {
     c.gold = (Number.isFinite(c.gold) ? c.gold : 0) + gold;
     this.sendChar(s);
     s.notice(`${n}개를 ${gold.toLocaleString()}G에 팔았어요.${skipped ? ` (잠긴 ${skipped}개 제외)` : ""}`);
+    this.grantReward250(s);
   }
   /** 접속자 목록 (2초에 한 번만) */
   who(s) {

@@ -329,7 +329,7 @@ async function startGame() {
     G.renderer.frame();
     const work = performance.now() - t0;
     if (Q.mode === "auto" && Q.level === 0 && !document.hidden) {
-      if (cap === 60) { slow = work > 22 ? slow + 1 : Math.max(0, slow - 2); if (slow > 48) { cap = 30; slow = 0; fast = 0; } }
+      if (cap === 60) { slow = work > 22 ? slow + 1 : Math.max(0, slow - 2); if (slow > 90) { cap = 30; slow = 0; fast = 0; } }
       else { fast = work < 11 ? fast + 1 : 0; if (fast > 240) { cap = 60; fast = 0; } }
     } else if (cap !== 60) cap = 60;
     G.fpsCap = cap;
