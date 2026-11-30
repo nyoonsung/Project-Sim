@@ -39,7 +39,7 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
   for (let i = 0; i < 36; i++) {
     const p = {
       id: i + 1, userId: "u" + i, type: "p", x: 180 + (i % 9) * 190, y: 160 + Math.floor(i / 9) * 170,
-      hp: 100, maxHp: 100, facing: 0, dead: false, lastSeq: 0, session: {
+      hp: 100, maxHp: 100, facing: 0, dead: false, status: new Set(), lastSeq: 0, session: {
         sentAck: 0, meDirty: false, send: v => captures.set(i, JSON.parse(v)), sendMe: () => {},
       },
     };
