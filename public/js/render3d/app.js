@@ -24,6 +24,7 @@ export const itemIcon = A.itemIcon ?? (() => null);
 export const dtFrame = A.dtFrame ?? (() => null);
 export const shakeEnabled = A.shakeEnabled ?? (() => true);
 export const drawSkillFx = A.drawSkillFx ?? (() => {});
+export const skillFxBounds = A.skillFxBounds ?? null;
 export const tickSkillFx = A.tickSkillFx ?? (() => {});
 // 시점 설정(시점·감도·상하 반전·시야각·조준 보정): 본 게임 번들이 만든 같은 객체를 쓴다
 export const VIEW = A.VIEW ?? { mode: "shoulder", sens: 1, invertY: false, fov: 66, aimAssist: true };

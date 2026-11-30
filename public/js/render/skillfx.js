@@ -294,6 +294,26 @@ export function tickSkillFx(dt) {
   }
 }
 
+/**
+ * 지금 남아 있는 연출이 그려질 수 있는 월드 범위를 넉넉히 알려 준다 (3D 지면 층이 바뀐 곳만 올리도록).
+ * touch(x0, y0, x1, y1)를 연출마다 부른다. 2D 그리기에는 쓰지 않는다.
+ */
+export function skillFxBounds(touch) {
+  for (const r of FX.rings) { const R = Math.max(r.r0, r.r1) + (r.w ?? 2) + 4; touch(r.x - R, r.y - R, r.x + R, r.y + R); }
+  for (const r of FX.runes) { const R = r.r + 14; touch(r.x - R, r.y - R, r.x + R, r.y + R); }
+  for (const s of FX.streaks) { const p = (s.w ?? 2) + 8; touch(Math.min(s.x, s.x2) - p, Math.min(s.y, s.y2) - p, Math.max(s.x, s.x2) + p, Math.max(s.y, s.y2) + p); }
+  for (const p of FX.pillars) { const w = (p.w ?? 8) + 6; touch(p.x - w, p.y - 196, p.x + w, p.y + 6); }
+  for (const s of FX.stars) { const R = (s.small ? 26 : 90) * 1.25 + 6; touch(s.x - R, s.y - R, s.x + R, s.y + R); }
+  for (const p of FX.motes) touch(p.x - 4, p.y - 4, p.x + 4 + (p.s ?? 2), p.y + 4 + (p.s ?? 2));
+  for (const w of FX.sweeps) { const u = G.ents.get(w.id); if (!u) continue; const R = w.r + 8; touch(u.rx - R, u.ry - 4 - R, u.rx + R, u.ry - 4 + R); }
+  for (const s of FX.specials) {
+    const R = 190;
+    touch(s.x - R, s.y - R, s.x + R, s.y + R);
+    if (s.sx != null) touch(s.sx - R, s.sy - R, s.sx + R, s.sy + R);
+  }
+  for (const h of FX.impacts) { const R = 140; touch(h.x - R, h.y - R, h.x + R, h.y + R); }
+}
+
 export function drawSkillFx(ctx, cx, cy) {
   const t = now();
   if (!FX.rings.length && !FX.motes.length && !FX.runes.length && !FX.pillars.length && !FX.streaks.length && !FX.stars.length && !FX.sweeps.length && !FX.specials.length && !FX.impacts.length) return;

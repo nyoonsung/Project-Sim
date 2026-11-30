@@ -28,6 +28,8 @@ export class GroundLayer {
     this.glowTex = makeTexture(this.glow.cv);
 
     this.geo = new PlaneGeometry(1, 1);
+    // 텍스처를 flipY 없이 올리므로(부분 업로드를 위해) 세로 uv를 뒤집어 같은 방향으로 보이게 한다
+    { const uv = this.geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); }
     this.baseMesh = new Mesh(this.geo, new MeshBasicMaterial({
       map: this.baseTex, transparent: true, depthWrite: false, toneMapped: false,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -52,6 +54,9 @@ export class GroundLayer {
     this.mapKey = "";
     this.baseDirty = false;
     this.glowDirty = false;
+    // 바뀐 영역만 GPU로 올리기 위한 상자(캔버스 px). box: 이번 프레임에 그린 곳, prevBox: 지난 프레임에 그린 곳
+    this.box = { base: newBox(), glow: newBox() };
+    this.prevBox = { base: newBox(), glow: newBox() };
   }
 
   /** 지도가 바뀌면 창을 새로 잡는다 (그림은 매 프레임 새로 그리므로 별도 생성물은 없다) */
@@ -73,10 +78,13 @@ export class GroundLayer {
     this.oy = Math.round((cyw - WIN_H / 2) / TILE) * TILE;
     this.baseMesh.position.set((this.ox + WIN_W / 2) / TILE, BASE_Y, (this.oy + WIN_H / 2) / TILE);
     this.glowMesh.position.set((this.ox + WIN_W / 2) / TILE, GLOW_Y, (this.oy + WIN_H / 2) / TILE);
-    this.base.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.glow.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.base.ctx.clearRect(0, 0, WIN_W, WIN_H);
-    this.glow.ctx.clearRect(0, 0, WIN_W, WIN_H);
+    // 지난 프레임에 그린 곳만 지운다 (캔버스 나머지는 이미 비어 있다)
+    for (const k of ["base", "glow"]) {
+      const c = this[k].ctx, b = this.prevBox[k];
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      if (b.x1 > b.x0) c.clearRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      boxReset(this.box[k]);
+    }
     // 이후 그리는 코드는 월드 좌표를 그대로 쓰면 된다
     this.base.ctx.setTransform(1, 0, 0, 1, -this.ox, -this.oy);
     this.glow.ctx.setTransform(1, 0, 0, 1, -this.ox, -this.oy);
@@ -89,19 +97,52 @@ export class GroundLayer {
     return x + r > this.ox && x - r < this.ox + WIN_W && y + r > this.oy && y - r < this.oy + WIN_H;
   }
 
-  markBase() { this.baseDirty = true; }
-  markGlow() { this.glowDirty = true; }
+  /**
+   * 이번 프레임에 그릴 월드 범위를 알린다 → 그 부분만 지우고 GPU로 올린다.
+   * 그리기 전에 반드시 부른다. 범위를 모르면 markBase/markGlow(창 전체)를 쓴다.
+   */
+  touchBase(x0, y0, x1, y1) { this.touch(this.box.base, x0, y0, x1, y1); }
+  touchGlow(x0, y0, x1, y1) { this.touch(this.box.glow, x0, y0, x1, y1); }
+  touch(b, x0, y0, x1, y1) {
+    const a0 = Math.max(0, Math.floor(x0 - this.ox) - 2), c0 = Math.max(0, Math.floor(y0 - this.oy) - 2);
+    const a1 = Math.min(WIN_W, Math.ceil(x1 - this.ox) + 2), c1 = Math.min(WIN_H, Math.ceil(y1 - this.oy) + 2);
+    if (!(a1 > a0 && c1 > c0)) return;
+    if (b.x1 <= b.x0) { b.x0 = a0; b.y0 = c0; b.x1 = a1; b.y1 = c1; return; }
+    if (a0 < b.x0) b.x0 = a0;
+    if (c0 < b.y0) b.y0 = c0;
+    if (a1 > b.x1) b.x1 = a1;
+    if (c1 > b.y1) b.y1 = c1;
+  }
+  /** 범위를 모를 때: 창 전체를 바뀐 것으로 본다 (느리지만 항상 맞다) */
+  markBase() { const b = this.box.base; b.x0 = 0; b.y0 = 0; b.x1 = WIN_W; b.y1 = WIN_H; }
+  markGlow() { const b = this.box.glow; b.x0 = 0; b.y0 = 0; b.x1 = WIN_W; b.y1 = WIN_H; }
+  /** glow 층: 알려 준 범위 밖은 그리지 않도록 자른다 (범위 밖 잔재가 캔버스에 남지 않게) */
+  clipGlow() {
+    const b = this.box.glow, c = this.glow.ctx;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.beginPath(); c.rect(b.x0, b.y0, Math.max(0, b.x1 - b.x0), Math.max(0, b.y1 - b.y0)); c.clip();
+    c.setTransform(1, 0, 0, 1, -this.ox, -this.oy);
+  }
+  unclipGlow() { this.glow.ctx.restore(); }
 
-  /** 그리기가 끝나면 텍스처를 GPU로 올린다 (변경된 층만) */
-  end() {
-    // 그린 층은 올리고, 직전 프레임엔 그렸는데 이번엔 비었으면 "지운 화면"도 한 번 올려야 한다
-    // (안 그러면 연출이 끝난 뒤에도 마지막 그림이 바닥에 남아 보임)
-    if (this.baseDirty || this.basePrev) this.baseTex.needsUpdate = true;
-    if (this.glowDirty || this.glowPrev) this.glowTex.needsUpdate = true;
-    this.baseMesh.visible = this.baseDirty;
-    this.glowMesh.visible = this.glowDirty;
-    this.basePrev = this.baseDirty;
-    this.glowPrev = this.glowDirty;
+  /**
+   * 그리기가 끝나면 바뀐 영역(지난 프레임 그림 ∪ 이번 프레임 그림)만 GPU로 올린다.
+   * 아무것도 없으면 올리지도, 그리지도 않는다. (지운 화면은 한 번 올려야 잔상이 안 남는다)
+   */
+  end(renderer) {
+    for (const k of ["base", "glow"]) {
+      const cur = this.box[k], prev = this.prevBox[k];
+      const has = cur.x1 > cur.x0, had = prev.x1 > prev.x0;
+      if (has || had) {
+        const u = had ? { ...prev } : { ...cur };
+        if (has && had) { u.x0 = Math.min(u.x0, cur.x0); u.y0 = Math.min(u.y0, cur.y0); u.x1 = Math.max(u.x1, cur.x1); u.y1 = Math.max(u.y1, cur.y1); }
+        uploadRegion(renderer, this[k + "Tex"], this[k].cv, u);
+      }
+      this[k + "Mesh"].visible = has;
+      Object.assign(prev, cur);
+    }
+    this.baseDirty = this.box.base.x1 > this.box.base.x0;
+    this.glowDirty = this.box.glow.x1 > this.box.glow.x0;
   }
 
   clear() {
@@ -109,6 +150,7 @@ export class GroundLayer {
       c.ctx.setTransform(1, 0, 0, 1, 0, 0);
       c.ctx.clearRect(0, 0, WIN_W, WIN_H);
     }
+    for (const k of ["base", "glow"]) { boxReset(this.box[k]); boxReset(this.prevBox[k]); }
     this.baseTex.needsUpdate = true;
     this.glowTex.needsUpdate = true;
   }
@@ -137,7 +179,35 @@ function makeTexture(cv) {
   tex.generateMipmaps = false;
   tex.minFilter = LinearFilter;
   tex.magFilter = LinearFilter;
+  tex.flipY = false; // 부분 업로드(행 건너뛰기)를 쓰려면 뒤집기를 끈다 — 대신 판의 uv를 뒤집었다
   return tex;
+}
+
+function newBox() { return { x0: 0, y0: 0, x1: 0, y1: 0 }; }
+function boxReset(b) { b.x0 = b.y0 = b.x1 = b.y1 = 0; }
+
+/**
+ * 캔버스의 일부(b: 캔버스 px)만 텍스처로 올린다 — 1024² 전체를 매 프레임 올리면 느리다.
+ * 처음(아직 GPU에 없을 때)·WebGL1에서는 three가 전체를 올리게 맡긴다.
+ */
+function uploadRegion(renderer, tex, cv, b) {
+  const gl = renderer?.getContext?.();
+  const p = renderer?.properties?.get(tex);
+  if (!gl || typeof WebGL2RenderingContext === "undefined" || !(gl instanceof WebGL2RenderingContext) || !p?.__webglTexture || p.__version !== tex.version) {
+    tex.needsUpdate = true;
+    return;
+  }
+  renderer.state.bindTexture(gl.TEXTURE_2D, p.__webglTexture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, tex.premultiplyAlpha);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, cv.width);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, b.x0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, b.y0);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
 
 /** 지면 위 글자(룬·경고 기호): 월드 좌표에 그린다 */

@@ -14,17 +14,24 @@ const PX = 32;                 // 1타일 = 32px = 1유닛
 const CW = 144, CH = 176;      // 유닛 텍스처 크기(px). 발 위치는 (72, 156)
 const FOOT_X = 72, FOOT_Y = 156;
 const CACHE_MAX = 220;
+// 한 프레임에 새 자세 그림을 굽는 데 쓸 시간(ms). 넘으면 그 유닛은 이번 프레임만 직전 그림을 쓰고 다음 프레임에 굽는다.
+// (여럿이 동시에 새 자세가 되는 순간 프레임이 튀지 않게 — 첫 등장 그림은 항상 바로 굽는다)
+const BAKE_MS = 3;
 
 /** 텍스처 캐시: 키가 같으면 같은 캔버스/텍스처를 재사용 */
 const texCache = new Map();
-const order = [];
 
 function texFor(key, draw) {
   let e = texCache.get(key);
-  if (e) return e;
+  if (e) {
+    // 최근에 쓴 것을 뒤로 보낸다 (LRU) → 지금 화면에 있는 그림이 밀려나 다시 굽는 일을 줄인다
+    texCache.delete(key); texCache.set(key, e);
+    return e;
+  }
   const cv = document.createElement("canvas");
   cv.width = CW; cv.height = CH;
-  const g = cv.getContext("2d");
+  // 굽자마자 픽셀을 읽으므로 CPU 캔버스로 만든다 (GPU 캔버스면 읽을 때마다 GPU와 동기화돼 멈칫한다)
+  const g = cv.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   draw(g, cv);
   const tex = new CanvasTexture(cv);
@@ -34,17 +41,23 @@ function texFor(key, draw) {
   tex.generateMipmaps = false;
   // 실제로 그려진 영역만 잘라 쓴다 → 빈 여백 때문에 캐릭터가 작게 보이지 않는다.
   let x0 = 0, y0 = 0, w = CW, h = CH;
+  // 그림의 평균색 → 3D 몸통 색으로 쓴다 (뒤·옆에서 봐도 같은 색 덩어리가 보이게)
+  let avg = [0.55, 0.55, 0.6];
   try {
+    // 한 번만 읽어서 잘라낼 영역과 평균색을 같이 구한다
     const d = g.getImageData(0, 0, CW, CH).data;
     let minX = CW, minY = CH, maxX = -1, maxY = -1;
+    let r = 0, gg = 0, b2 = 0, n = 0;
     for (let y = 0; y < CH; y++) {
       const row = y * CW * 4;
       for (let x = 0; x < CW; x++) {
-        if (d[row + x * 4 + 3] > 8) {
+        const i = row + x * 4, a = d[i + 3];
+        if (a > 8) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;
           if (y > maxY) maxY = y;
+          if (a >= 120) { r += d[i]; gg += d[i + 1]; b2 += d[i + 2]; n++; }
         }
       }
     }
@@ -52,34 +65,24 @@ function texFor(key, draw) {
       // 아래쪽 여유를 1px 남겨 발밑이 잘리지 않게
       x0 = minX; y0 = minY; w = Math.max(1, maxX - minX + 1); h = Math.max(1, Math.min(CH - minY, maxY - minY + 2));
     }
+    if (n) avg = [r / n / 255, gg / n / 255, b2 / n / 255];
   } catch { /* getImageData 불가 시 전체 사용 */ }
   tex.repeat.set(w / CW, h / CH);
   tex.offset.set(x0 / CW, 1 - (y0 + h) / CH);
   tex.needsUpdate = true;
-  // 그림의 평균색 → 3D 몸통 색으로 쓴다 (뒤·옆에서 봐도 같은 색 덩어리가 보이게)
-  let avg = [0.55, 0.55, 0.6];
-  try {
-    const d = g.getImageData(x0, y0, w, h).data;
-    let r = 0, gg = 0, b2 = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] < 120) continue;
-      r += d[i]; gg += d[i + 1]; b2 += d[i + 2]; n++;
-    }
-    if (n) avg = [r / n / 255, gg / n / 255, b2 / n / 255];
-  } catch { /* 무시 */ }
   e = { tex, aspect: w / h, cw: w, ch: h, topPad: y0, avg };
   texCache.set(key, e);
-  order.push(key);
-  while (order.length > CACHE_MAX) {
-    const old = order.shift();
-    const o = texCache.get(old);
-    if (o) { o.tex.dispose(); texCache.delete(old); }
+  // 가장 오래 안 쓴 것부터 버린다 (Map은 넣은/다시 넣은 순서를 지킨다)
+  while (texCache.size > CACHE_MAX) {
+    const old = texCache.keys().next().value;
+    texCache.get(old)?.tex.dispose();
+    texCache.delete(old);
   }
   return e;
 }
 export function clearUnitTextures() {
   for (const e of texCache.values()) e.tex.dispose();
-  texCache.clear(); order.length = 0;
+  texCache.clear();
 }
 
 const GEO = new PlaneGeometry(1, 1);
@@ -196,6 +199,16 @@ export class Units3D {
       return;
     }
     const alive = new Set();
+    const bakeT0 = performance.now();
+    let bakes = 0;
+    /** 굽기 예산 안이면 구워서, 넘었으면 직전 그림을 돌려준다 */
+    const bake = (key, draw, prev) => {
+      if (!texCache.has(key)) {
+        if (prev && bakes > 0 && performance.now() - bakeT0 > BAKE_MS) return prev;
+        bakes++;
+      }
+      return texFor(key, draw);
+    };
     for (const e of G.ents.values()) {
       dbg.total++;
       if (e.k === "m" || e.k === "b") dbg.mon++;
@@ -205,6 +218,7 @@ export class Units3D {
 
       const p = poseOf(e, t);
       let texEntry = null, lift = 0;
+      const prevTex = this.map.get(e.id)?.lastTex ?? null;
 
       // ── 크리처(슬라임·박쥐 등): pixelfx 구운 프레임을 그대로 쓴다 (2D와 같은 그림)
       const def = e.k === "m" ? MONSTERS[info.m] : e.k === "b" ? BOSSES[info.b] : null;
@@ -216,12 +230,12 @@ export class Units3D {
           const scale = def.look.scale ?? 1;
           const idx = Math.min(b.frames.length - 1, Math.floor((t + e.id * 0.37) * b.fps));
           const fi = b.loop ? ((idx % b.frames.length) + b.frames.length) % b.frames.length : idx;
-          texEntry = texFor("c:" + def.look.critter + "|" + (pal?.join(",") ?? "") + "|" + fi + "|" + p.hurt, (g) => {
+          texEntry = bake("c:" + def.look.critter + "|" + (pal?.join(",") ?? "") + "|" + fi + "|" + p.hurt, (g) => {
             g.clearRect(0, 0, CW, CH);
             g.imageSmoothingEnabled = false;
             g.drawImage(b.frames[fi], FOOT_X - b.ox * scale, FOOT_Y - b.oy * scale, b.w * scale, b.h * scale);
             if (p.hurt) { g.globalCompositeOperation = "source-atop"; g.fillStyle = "rgba(255,255,255,0.75)"; g.fillRect(0, 0, CW, CH); g.globalCompositeOperation = "source-over"; }
-          });
+          }, prevTex);
           lift = def.fly ? 0.18 + Math.sin(t * 3 + e.id) * 0.06 : 0;
         } else {
           // 아직 굽는 중(처음 몇 초): 2D처럼 그림 없이 사라지지 않게 임시 실루엣을 세운다
@@ -243,7 +257,7 @@ export class Units3D {
         const aimQ = Math.round(p.aim / 0.15) * 0.15;
         const key = [L.body, L.tint ?? "", L.scale, L.hero ? (info.w ?? "") + "|" + (info.o ?? "") + "|" + (info.c ?? "") + "|" + (info.c2 ?? "") : "",
           p.animName, p.hurt ? 1 : 0, p.flip ? 1 : 0, p.yaw, Math.round(animP * 8), p.moving ? 1 : 0, aimQ].join(",");
-        texEntry = texFor(key, (g) => {
+        texEntry = bake(key, (g) => {
           g.clearRect(0, 0, CW, CH);
           const st = {
             moving: p.moving, hurt: p.hurt, flip: p.flip, aim: aimQ, t,
@@ -251,13 +265,14 @@ export class Units3D {
             glow: info.el ? 0.14 : 0,
           };
           drawDT(g, e, L, FOOT_X, FOOT_Y, st);
-        });
+        }, prevTex);
       }
       if (!texEntry) { dbg.noTex++; this.hide(e.id); continue; }
 
       alive.add(e.id);
       dbg.drawn++;
       const u = this.entry(e.id);
+      u.lastTex = texEntry;
       u.mesh.visible = true;
       u.shadow.visible = true;
       // 잘라낸 그림 영역 기준으로 크기를 잡는다 (캐릭터가 화면에서 충분히 크게)
@@ -267,7 +282,9 @@ export class Units3D {
       u.mesh.scale.set(w, h, 1);
       u.shadow.scale.set(Math.max(0.6, (e.k === "b" ? 2.4 : 1.05)), Math.max(0.4, (e.k === "b" ? 1.5 : 0.62)), 1);
       if (u.mat.map !== texEntry.tex) {
-        u.mat.map = texEntry.tex; u.mat.needsUpdate = true;
+        // 그림만 바꿀 때는 셰이더가 같으므로 재질을 다시 컴파일할 필요가 없다 (없던 그림이 생길 때만)
+        if (!u.mat.map) u.mat.needsUpdate = true;
+        u.mat.map = texEntry.tex;
         // 몸통 색도 그림 평균색으로
         const a = texEntry.avg ?? [0.6, 0.6, 0.65];
         u.bmat.color.setRGB(a[0], a[1], a[2]);

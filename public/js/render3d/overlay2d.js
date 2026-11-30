@@ -92,6 +92,7 @@ export class Overlay2D {
       let x = z.x, y = z.y;
       if (z.fol) { const f = G.ents.get(z.fol); if (f) { x = f.rx; y = f.ry; } }
       if (!gl.visible(x, y, z.r)) continue;
+      gl.touchBase(x - z.r - 4, y - z.r - 4, x + z.r + 4, y + z.r + 4);
       const ally = isAllyFx(z);
       ctx.fillStyle = ally ? "rgba(120,220,255,0.10)" : "rgba(160,40,200,0.16)";
       ctx.strokeStyle = ally ? "rgba(120,220,255,0.6)" : "rgba(180,60,255,0.7)";
@@ -105,6 +106,12 @@ export class Overlay2D {
     for (const s of G.tels.values()) {
       const k = Math.min(1, (t - s.t0) / Math.max(0.05, s.d));
       if (!gl.visible(s.x, s.y, (s.r2 ?? s.r ?? 0) + 8)) continue;
+      {
+        // 이번 예고가 그려질 범위(모양별 최대 크기 + 경고 기호 + 선 굵기)
+        const R = Math.max(s.r ?? 0, s.r2 ?? 0, (s.l ?? 0) + (s.w ?? 0), s.g ? 46 : 0) + 6;
+        gl.touchBase(s.x - R, s.y - R, s.x + R, s.y + R);
+        if (s.sh === "flood") for (const [px, py, pr] of s.pts ?? []) gl.touchBase(px - pr - 4, py - pr - 4, px + pr + 4, py + pr + 4);
+      }
       const ally = isAllyFx(s);
       const edge = ally ? "rgba(120,220,255,0.9)" : s.gh === 1 ? "rgba(210,130,255,0.95)" : s.gh === 2 ? "rgba(255,175,60,0.95)" : "rgba(255,70,60,0.95)";
       const fill = ally ? "rgba(120,220,255,0.12)" : s.gh === 1 ? "rgba(160,80,255,0.22)" : s.gh === 2 ? "rgba(255,150,40,0.22)" : "rgba(255,40,40,0.26)";
@@ -145,7 +152,6 @@ export class Overlay2D {
       if (s.g) glyphWorld(ctx, s.x, s.y, s.g, t, s.r ?? 40);
     }
     ctx.restore();
-    gl.markBase();
   }
 
   /** 바닥 스킬 미리보기: 조준 지점의 사거리·반경을 옅게 (지면 층) */
@@ -153,6 +159,9 @@ export class Overlay2D {
     const me = G.ents.get(G.you);
     if (!me || !skill || G.me?.dead) return;
     const ctx = gl.base.ctx;
+    const rad = Math.max(6, this.pxPerWorld * 0.5);
+    if (skill.range) gl.touchBase(me.rx - skill.range - 3, me.ry - skill.range - 3, me.rx + skill.range + 3, me.ry + skill.range + 3);
+    gl.touchBase(G.mouse.wx - rad - 3, G.mouse.wy - rad - 3, G.mouse.wx + rad + 3, G.mouse.wy + rad + 3);
     ctx.save();
     if (skill.range) {
       ctx.strokeStyle = "rgba(150,220,255,0.22)"; ctx.lineWidth = 1;
@@ -164,17 +173,27 @@ export class Overlay2D {
     ctx.strokeStyle = ally ? "rgba(140,255,170,0.95)" : "rgba(255,225,130,0.95)";
     ctx.fillStyle = ally ? "rgba(140,255,170,0.16)" : "rgba(255,225,130,0.14)";
     ctx.lineWidth = 1.6;
-    const rad = Math.max(6, this.pxPerWorld * 0.5);
     ctx.beginPath(); ctx.arc(G.mouse.wx, G.mouse.wy, rad, 0, 7); ctx.fill();
     ctx.beginPath(); ctx.arc(G.mouse.wx, G.mouse.wy, rad, 0, 7); ctx.stroke();
     ctx.restore();
-    gl.markBase();
   }
 
   /** 스킬 연출·투사체를 지면 발광 층에 그린다 (2D 코드 그대로, 월드 좌표) */
-  drawSkillLayerGlow(gl, t, drawSkillFx) {
+  drawSkillLayerGlow(gl, t, drawSkillFx, skillFxBounds) {
     if (!G.map) return;
     const ctx = gl.glow.ctx;
+    // 바뀐 영역만 올리기 위해 먼저 그려질 범위를 모은다 (연출이 없으면 이 층은 통째로 쉰다)
+    if (skillFxBounds) skillFxBounds((x0, y0, x1, y1) => gl.touchGlow(x0, y0, x1, y1));
+    else gl.markGlow();
+    for (const [, p] of G.projectiles) {
+      const dist = (t - p.t0) * p.v;
+      if (dist > p.r + 20) continue;
+      const x = p.x + Math.cos(p.a) * dist, y = p.y + Math.sin(p.a) * dist;
+      const b = p.fx ? baked_(p.fx, p.pal ?? null) : null;
+      const e = b ? Math.max(b.w, b.h, b.ox * 2, b.oy * 2) * (p.s ?? 0.8) + 6 : 6;
+      gl.touchGlow(x - e, y - e, x + e, y + e);
+    }
+    gl.clipGlow();
     ctx.save();
     // 2D 스킬 이펙트는 (월드 - 중심) 좌표를 쓰므로 중심을 0으로 주면 월드 좌표 그대로가 된다
     drawSkillFx(ctx, 0, 0);
@@ -204,7 +223,7 @@ export class Overlay2D {
       }
     }
     ctx.restore();
-    gl.markGlow();
+    gl.unclipGlow();
   }
 
   /** 아이템·투사체(작은 도형)·빛줄기 */

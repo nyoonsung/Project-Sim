@@ -1,7 +1,7 @@
 // 3D 렌더러 파사드: 기존 Renderer(2D)와 똑같은 공개 API를 제공하고, 내부만 3D로 그린다.
 //   setView(w,h,focusY) · frame() · onMap() · fx() · zone() · zoneEnd() · statusFx() · maxHoles · fps · cv · ctx
 // 게임 판정·프로토콜은 전혀 건드리지 않는다 (G.cam·G.mouse.wx/wy 의미도 그대로 유지).
-import { G, localStep, moveDir, netClock, isAllyFx, tickQuality, preset, tickFeel, drawSkillFx, tickSkillFx, isFoeEnt, VIEW, toggleViewMode, SKILLS, skillReach } from "./app.js";
+import { G, localStep, moveDir, netClock, isAllyFx, tickQuality, preset, tickFeel, drawSkillFx, skillFxBounds, tickSkillFx, isFoeEnt, VIEW, toggleViewMode, SKILLS, skillReach } from "./app.js";
 import { VIEW_W, VIEW_H, TILE } from "/shared/constants.js";
 import { Engine3D } from "./engine.js";
 import { Map3D, blockedTile } from "./map3d.js";
@@ -10,6 +10,7 @@ import { Props3D, drawnBy3D } from "./props.js";
 import { Fx3D } from "./fx3d.js";
 import { Overlay2D } from "./overlay2d.js";
 import { GroundLayer } from "./ground.js";
+import { Mesh, PlaneGeometry, MeshBasicMaterial } from "/vendor/three/three.module.js";
 
 const now = () => performance.now() / 1000;
 let VW = VIEW_W, VH = VIEW_H;
@@ -168,6 +169,48 @@ export class Renderer3D {
     this.fx3d.reset();
     this.overlay.hideTitles();
     this.lastZone = undefined;
+    this.singlePassPlanes();
+    this.warmShaders();
+  }
+
+  /**
+   * 반투명 + 양면 재질을 three는 매 프레임 '뒷면 → 앞면' 두 번 그리고, 그때마다 셰이더를 다시 고른다.
+   * 납작한 판(스프라이트·데칼)은 자기 자신과 겹칠 일이 없어 한 번만 그려도 화면이 똑같으므로 한 번에 그린다.
+   * (판이 아닌 입체 도형은 건드리지 않는다)
+   */
+  singlePassPlanes() {
+    this.engine.scene.traverse((o) => {
+      if (o.geometry?.type !== "PlaneGeometry" || !o.material) return;
+      for (const m of [].concat(o.material)) if (m.transparent && m.side === 2 && !m.forceSinglePass) m.forceSinglePass = true;
+    });
+  }
+
+  /**
+   * 셰이더 미리 컴파일: 몬스터·캐릭터·섬광·바닥 층 재질이 '처음 보이는 순간' 컴파일되면
+   * 전투 중에 한 번씩 멈칫한다. 지도를 만들 때(로딩 중) 같은 종류의 재질을 잠깐 보이게 하고
+   * 비동기로 컴파일해 둔다. 화면에는 그리지 않는다(컴파일만).
+   */
+  warmShaders() {
+    try {
+      const sc = this.engine.scene, r = this.engine.renderer;
+      const u = this.units.entry(-1e9);           // 유닛과 똑같은 재질 세트 (그림은 아무거나: 셰이더 종류만 맞추면 된다)
+      if (!u.mat.map) u.mat.map = u.shadow.material.map;
+      const objs = [u.mesh, u.body, u.head, u.shadow, u.glow, this.ground.baseMesh, this.ground.glowMesh];
+      if (!this.warmFx) {
+        // fx3d 섬광과 같은 재질 (재질이 살아 있어야 컴파일된 셰이더가 버려지지 않는다)
+        this.warmFx = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: 1, side: 2, opacity: 0 }));
+        this.warmFx.visible = false;
+        sc.add(this.warmFx);
+      }
+      objs.push(this.warmFx);
+      const was = objs.map((o) => o.visible);
+      for (const o of objs) o.visible = true;
+      // compileAsync는 컴파일을 즉시 시작하고(병렬 컴파일 확장이 있으면 기다리지 않음) 끝나면 알려 준다
+      const done = r.compileAsync ? r.compileAsync(sc, this.engine.camera) : (r.compile(sc, this.engine.camera), null);
+      done?.catch?.(() => {});
+      objs.forEach((o, i) => (o.visible = was[i]));
+      this.units.hide(-1e9);
+    } catch { /* 미리 컴파일은 실패해도 게임에는 영향 없음 */ }
   }
 
   fx(id, x, y, o = {}) {
@@ -227,6 +270,8 @@ export class Renderer3D {
 
   frame() {
     const t = now();
+    // 새로 생긴 유닛·섬광 재질도 가끔 한 번씩 정리 (장면을 매 프레임 훑지 않도록 1초마다)
+    if (!(this._spCheck > t)) { this._spCheck = t + 1; this.singlePassPlanes(); }
     const elapsed = Math.max(1e-3, t - this.last);
     const dt = Math.min(0.1, elapsed);
     this.last = t;
@@ -310,13 +355,13 @@ export class Renderer3D {
       this.ground.begin(cxw, cyw, sh ? Math.sin(yw) : 0, sh ? Math.cos(yw) : 0);
     }
     this.overlay.drawGroundLayer(this.ground, t);
-    this.overlay.drawSkillLayerGlow(this.ground, t, drawSkillFx);
+    this.overlay.drawSkillLayerGlow(this.ground, t, drawSkillFx, skillFxBounds);
     // 다음에 쓸 스킬(기본 칸)의 사거리·조준 지점을 옅게
     {
       const sid = G.char?.skills?.[0];
       if (sid && SKILLS[sid]) this.overlay.drawAimPreviewGround(this.ground, t, SKILLS[sid]);
     }
-    this.ground.end();
+    this.ground.end(this.engine.renderer);
 
     const r = this.engine.renderer;
     r.render(this.engine.scene, this.engine.camera);

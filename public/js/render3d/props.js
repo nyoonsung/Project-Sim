@@ -22,7 +22,8 @@ function texFor(key, paint) {
   if (e) return e;
   const cv = document.createElement("canvas");
   cv.width = CW; cv.height = CH;
-  const g = cv.getContext("2d");
+  // 굽자마자 픽셀을 읽으므로 CPU 캔버스로 (GPU 캔버스면 읽을 때 GPU와 동기화돼 멈칫한다)
+  const g = cv.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   paint(g);
   const tex = new CanvasTexture(cv);
@@ -221,8 +222,8 @@ export class Props3D {
           b.entry = texFor(def.key + "|" + (def.scale ?? 1), (g) => drawSprite(g, def));
           b.key = def.key;
           b.sc = (def.scale ?? 1) / 32;
+          if (!b.mat.map) b.mat.needsUpdate = true;
           b.mat.map = b.entry.tex;
-          b.mat.needsUpdate = true;
         }
       }
       const sw = b.entry.cw * b.sc, sh = b.entry.ch * b.sc;

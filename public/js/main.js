@@ -17,7 +17,7 @@ import { preset, Q, render3dFailed, markRender3dFailed, setRenderMode, tickQuali
 import { VIEW, saveView, toggleViewMode } from "./viewcfg.js";
 import { SKILLS, skillReach } from "/shared/skills.js";
 import { tickFeel } from "./feel.js";
-import { tickSkillFx, drawSkillFx } from "./render/skillfx.js";
+import { tickSkillFx, drawSkillFx, skillFxBounds } from "./render/skillfx.js";
 import { itemIcon } from "./ui/icons.js";
 import { titleDesign } from "/shared/titles.js";
 import { ANIM_TIME } from "./render/sprites.js";
@@ -272,7 +272,7 @@ function canWebGL() {
 function provideAppTo3D() {
   globalThis.__ABYSS_APP = {
     G, localStep, moveDir, netClock, isAllyFx, isFoeEnt,
-    tickQuality, preset, tickFeel, tickSkillFx, drawSkillFx,
+    tickQuality, preset, tickFeel, tickSkillFx, drawSkillFx, skillFxBounds,
     dtLookFor, drawDT, dtReady, ANIM_TIME, baked_, bakedFrame,
     titleDesign, itemIcon, dtFrame: frame, shakeEnabled,
     VIEW, saveView, toggleViewMode, SKILLS, skillReach,
@@ -467,13 +467,20 @@ function bindInput() {
   try {
     new MutationObserver(() => { if (openWins().length) unlockOnWindow(); }).observe($("#windows"), { childList: true });
   } catch {}
+  // 화면 위치는 크기가 바뀔 때만 다시 잰다 (마우스가 움직일 때마다 재면 레이아웃 계산이 강제돼 느려진다)
+  let cvRect = null, cvRectAt = 0;
+  const dropRect = () => (cvRect = null);
+  addEventListener("resize", dropRect); addEventListener("scroll", dropRect, true); addEventListener("orientationchange", dropRect);
+  try { new ResizeObserver(dropRect).observe(cv); } catch {}
   const toMouse = (e) => {
-    const r = cv.getBoundingClientRect();
+    const now = performance.now();
+    if (!cvRect || now - cvRectAt > 1000) { cvRect = cv.getBoundingClientRect(); cvRectAt = now; }
+    const r = cvRect;
     G.mouse.x = ((e.clientX - r.left) / r.width) * cv.width;
     G.mouse.y = ((e.clientY - r.top) / r.height) * cv.height;
   };
   addEventListener("mousemove", toMouse);
-  cv.addEventListener("mousedown", (e) => { toMouse(e); G.mouse.down[e.button] = true; const i = slotForMouse(e.button); if (i >= 0) tryCast(i); if (e.button === 1) e.preventDefault(); });
+  cv.addEventListener("mousedown", (e) => { cvRect = null; toMouse(e); G.mouse.down[e.button] = true; const i = slotForMouse(e.button); if (i >= 0) tryCast(i); if (e.button === 1) e.preventDefault(); });
   addEventListener("mouseup", (e) => (G.mouse.down[e.button] = false));
   cv.addEventListener("contextmenu", (e) => e.preventDefault());
   $("#game").addEventListener("contextmenu", (e) => { if (!e.target.closest?.("input, textarea")) e.preventDefault(); });
