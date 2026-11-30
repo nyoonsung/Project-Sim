@@ -304,11 +304,11 @@ export class Renderer3D {
     this.fx3d.update(t, dt, this.engine.camera);
     this.engine.tickWeather(dt, cxw / TILE, cyw / TILE);
 
-    const r = this.engine.renderer;
-    r.render(this.engine.scene, this.engine.camera);
-
-    // ── 지면 연출: 월드 좌표로 그려 3D 바닥 판 텍스처로 입힌다 (판정 범위와 1:1)
-    this.ground.begin(cxw, cyw);
+    // ── 지면 연출(렌더 전에 그려 같은 프레임에 반영): 월드 좌표로 그려 3D 바닥 판 텍스처로 입힌다 (판정 범위와 1:1)
+    {
+      const sh = this.engine.mode !== "topdown", yw = this.engine.viewYaw;
+      this.ground.begin(cxw, cyw, sh ? Math.sin(yw) : 0, sh ? Math.cos(yw) : 0);
+    }
     this.overlay.drawGroundLayer(this.ground, t);
     this.overlay.drawSkillLayerGlow(this.ground, t, drawSkillFx);
     // 다음에 쓸 스킬(기본 칸)의 사거리·조준 지점을 옅게
@@ -317,6 +317,10 @@ export class Renderer3D {
       if (sid && SKILLS[sid]) this.overlay.drawAimPreviewGround(this.ground, t, SKILLS[sid]);
     }
     this.ground.end();
+
+    const r = this.engine.renderer;
+    r.render(this.engine.scene, this.engine.camera);
+
 
     // ── 2D 오버레이 (화면에 얹는 층: 이름표·체력바·아이템·조준점)
     const ctx = this.overlay.ctx;

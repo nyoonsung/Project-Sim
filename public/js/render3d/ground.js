@@ -12,7 +12,10 @@ import { Mesh, MeshBasicMaterial, PlaneGeometry, CanvasTexture, SRGBColorSpace, 
 
 const TILE = 32;
 // 카메라 주변만 그린다. 월드 1px = 텍셀 1개라 그림이 2D와 같은 해상도로 유지된다.
-const WIN_W = 768, WIN_H = 480;   // 월드 px (24 × 15 타일)
+// 숄더뷰는 앞쪽이 20타일 넘게 보이므로 정사각형 창을 시선 방향으로 밀어 앞쪽 예고가 잘리지 않게 한다.
+const WIN_W = 1024, WIN_H = 1024; // 월드 px (32 × 32 타일)
+const AHEAD = 352;                // 숄더뷰에서 창 중심을 시선 방향으로 미는 거리(월드 px)
+const BASE_Y = 0.06, GLOW_Y = 0.064;
 
 export class GroundLayer {
   constructor(scene) {
@@ -27,17 +30,20 @@ export class GroundLayer {
     this.geo = new PlaneGeometry(1, 1);
     this.baseMesh = new Mesh(this.geo, new MeshBasicMaterial({
       map: this.baseTex, transparent: true, depthWrite: false, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }));
     this.glowMesh = new Mesh(this.geo, new MeshBasicMaterial({
       map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false,
       blending: 2 /* AdditiveBlending */,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }));
     for (const m of [this.baseMesh, this.glowMesh]) {
       m.rotation.x = -Math.PI / 2;
       m.scale.set(WIN_W / TILE, WIN_H / TILE, 1);
     }
-    this.baseMesh.position.y = 0.016;
-    this.glowMesh.position.y = 0.02;
+    // 마을 잔디·길 덧칠 면(높이 0.012~0.04, polygonOffset)보다 위에 둬야 묻히지 않는다
+    this.baseMesh.position.y = BASE_Y;
+    this.glowMesh.position.y = GLOW_Y;
     this.baseMesh.renderOrder = 1;
     this.glowMesh.renderOrder = 2;
     this.root.add(this.baseMesh, this.glowMesh);
@@ -59,12 +65,14 @@ export class GroundLayer {
   /**
    * 이번 프레임에 그릴 창을 카메라 기준점(cxw, cyw: 월드 px)에 맞춰 옮긴다.
    * 타일 단위(32px)로 딱 맞춰 텍스처가 흔들리지 않게 한다.
+   * (fx, fy): 숄더뷰 시선 방향 단위 벡터. 탑다운이면 0.
    */
-  begin(cxw, cyw) {
+  begin(cxw, cyw, fx = 0, fy = 0) {
+    cxw += fx * AHEAD; cyw += fy * AHEAD;
     this.ox = Math.round((cxw - WIN_W / 2) / TILE) * TILE;
     this.oy = Math.round((cyw - WIN_H / 2) / TILE) * TILE;
-    this.baseMesh.position.set((this.ox + WIN_W / 2) / TILE, 0.016, (this.oy + WIN_H / 2) / TILE);
-    this.glowMesh.position.set((this.ox + WIN_W / 2) / TILE, 0.02, (this.oy + WIN_H / 2) / TILE);
+    this.baseMesh.position.set((this.ox + WIN_W / 2) / TILE, BASE_Y, (this.oy + WIN_H / 2) / TILE);
+    this.glowMesh.position.set((this.ox + WIN_W / 2) / TILE, GLOW_Y, (this.oy + WIN_H / 2) / TILE);
     this.base.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.glow.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.base.ctx.clearRect(0, 0, WIN_W, WIN_H);
