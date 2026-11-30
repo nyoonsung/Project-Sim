@@ -19,11 +19,17 @@ export function objectDepthY(o, players = []) {
 /** Map objects are stationary during play. Sort them once, and keep only the small lighting subset. */
 export function cacheMapObjects(objects = []) {
   const sorted = [], lights = [];
+  let pad = 0;
   for (const o of objects) {
     if (!o) continue;
     if (o.kind === "torch" || o.kind === "campfire") lights.push(o);
-    if (o.kind !== "dummy") sorted.push(o);
+    if (o.kind !== "dummy") {
+      const y = objectDepthY(o);
+      sorted.push({ object: o, y });
+      pad = Math.max(pad, Math.abs(y - o.y));
+    }
   }
-  sorted.sort((a, b) => objectDepthY(a) - objectDepthY(b));
-  return { sorted, lights };
+  sorted.sort((a, b) => a.y - b.y);
+  // Keep enough margin to safely include objects whose depth anchor (flatY/torch) differs from world y.
+  return { sorted, lights, pad };
 }

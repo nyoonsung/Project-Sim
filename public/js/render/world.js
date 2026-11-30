@@ -239,6 +239,7 @@ export class Renderer {
     this.visibleLights = [];
     this.sortedMapObjects = [];
     this.lightMapObjects = [];
+    this.objectDepthPad = 0;
     this.objectSource = null;
     this.objectSourceLength = -1;
     this.lightPs = [];
@@ -251,6 +252,7 @@ export class Renderer {
     const cached = cacheMapObjects(source);
     this.sortedMapObjects = cached.sorted;
     this.lightMapObjects = cached.lights;
+    this.objectDepthPad = cached.pad;
     this.objectSource = source;
     this.objectSourceLength = source.length;
   }
@@ -722,11 +724,22 @@ export class Renderer {
     list.sort((a, b) => a.y - b.y);
 
     const staticObjects = this.sortedMapObjects;
-    let oi = 0;
+    // Binary-search by cached depth so town maps do not scan every off-screen NPC/deco each frame.
+    const pad = this.objectDepthPad + 160;
+    const minY = cy - pad, maxY = cy + VH + 240 + this.objectDepthPad;
+    let lo = 0, hi = staticObjects.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (staticObjects[mid].y < minY) lo = mid + 1;
+      else hi = mid;
+    }
+    let oi = lo;
     const nextStatic = () => {
       while (oi < staticObjects.length) {
-        const o = staticObjects[oi++];
-        if (inView(o.x, o.y, 160)) return o;
+        const entry = staticObjects[oi++];
+        if (entry.y > maxY) return null;
+        const o = entry.object;
+        if (inView(o.x, o.y, 160)) return entry;
       }
       return null;
     };
@@ -734,8 +747,8 @@ export class Renderer {
     while (object || di < list.length) {
       const dynamic = list[di];
       // Static objects were inserted before entities in the original stable depth sort.
-      if (object && (!dynamic || objectDepthY(object, players) <= dynamic.y)) {
-        this.drawObject(ctx, object, cx, cy, t);
+      if (object && (!dynamic || object.y <= dynamic.y)) {
+        this.drawObject(ctx, object.object, cx, cy, t);
         object = nextStatic();
       } else {
         const it = list[di++];

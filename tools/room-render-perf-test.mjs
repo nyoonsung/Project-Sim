@@ -79,9 +79,10 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
     { kind: "portal", id: "portal", x: 50, y: 100 },
   ];
   const cached = cacheMapObjects(objects);
-  assert.deepEqual(cached.sorted.map(o => o.id), ["torch", "fire", "portal", "smith"]);
+  assert.deepEqual(cached.sorted.map(entry => entry.object.id), ["torch", "fire", "portal", "smith"]);
   assert.deepEqual(cached.lights.map(o => o.id), ["torch", "fire"]);
-  assert.ok(!cached.sorted.some(o => o.kind === "dummy"), "depth-dynamic training dummy stays in the live list");
+  assert.ok(!cached.sorted.some(entry => entry.object.kind === "dummy"), "depth-dynamic training dummy stays in the live list");
+  assert.equal(cached.pad, 20, "cached depth range includes object-specific depth offsets");
 }
 
 {
