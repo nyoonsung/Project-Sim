@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Room } from "../server/game/room.js";
 import { TILE, T } from "../shared/constants.js";
 import { cacheMapObjects } from "../public/js/render/depth.js";
-import { TileMap } from "../public/js/render/tiles.js";
+import { indexDoorCells } from "../public/js/render/door-index.js";
 
 const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), objects: [], spawns: [], start: [TILE * 10, TILE * 10], doorsOpen: true };
 
@@ -88,9 +88,7 @@ const map = { w: 80, h: 80, tiles: new Uint8Array(80 * 80).fill(T.FLOOR), object
   const tiles = new Uint8Array(4 * 4);
   tiles[1 * 4 + 2] = T.DOOR;
   tiles[3 * 4 + 1] = T.DOOR;
-  const packedTiles = Buffer.from(tiles).toString("base64");
-  const tileMap = new TileMap({ w: 4, h: 4, tiles: packedTiles, kind: "town", objects: [] }, {});
-  assert.deepEqual(tileMap.doorCells, [6, 13], "visible-door lookup is pre-indexed once at map load");
+  assert.deepEqual(indexDoorCells(tiles, T.DOOR), [6, 13], "door positions are indexed once from the tile buffer");
 }
 
 {

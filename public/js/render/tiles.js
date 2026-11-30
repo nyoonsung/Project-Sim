@@ -1,6 +1,7 @@
 // 타일맵 렌더링: 3/4 시점 벽(윗면+앞면), 구역 팔레트, 장식. 512px 덩어리로 미리 그려 둔다.
 import { TILE, T } from "/shared/constants.js";
 import { dtReady, frame } from "./dt2.js";
+import { indexDoorCells } from "./door-index.js";
 
 // 구역별 색 입히기 (0x72 타일: 곱할 색 m + 어두운 부분 밝히기 s)
 const ZONE_TINT = {
@@ -49,8 +50,7 @@ export class TileMap {
     this.w = map.w; this.h = map.h;
     this.tiles = Uint8Array.from(atob(map.tiles), (c) => c.charCodeAt(0));
     // 문은 맵 로드 시 한 번만 색인한다. 프레임마다 시야 안의 모든 타일을 훑지 않는다.
-    this.doorCells = [];
-    for (let i = 0; i < this.tiles.length; i++) if (this.tiles[i] === T.DOOR) this.doorCells.push(i);
+    this.doorCells = indexDoorCells(this.tiles, T.DOOR);
     this.zone = zone;
     this.town = map.kind === "town";
     // 베르단 섬 마을: 서늘한 청록빛 풀과 회청색 돌길
