@@ -11,8 +11,7 @@ const GOLEM_TINT = { m: "#c8d4e0", s: "#1a1206", sat: 0.35 };
 const WHOLE_SCREEN = new Set(["weather/god-rays"]);
 import { itemIcon } from "../ui/icons.js";
 import { tickFeel, drawParts, hitOffset } from "../feel.js";
-import { dtLookFor, drawDT, drawPixelOutfit, drawPixelMonsterDetails, drawPixelCritterDetails } from "./looks.js";
-import { MONSTER_DESIGNS, BOSS_DESIGNS } from "/shared/visuals.js";
+import { dtLookFor, drawDT } from "./looks.js";
 import { drawTownObject, drawStrings, spawnFolk, tickFolk, folkList, drawFolk, drawTownNpc } from "./townart.js";
 import { beginGlows, addGlow, drawGlows, forEachGlow, forEachChunk, staticList, lightChunks, resetStaticGlows, CH } from "./glow.js";
 import { drawDungeonObject } from "./dungeonart.js";
@@ -838,7 +837,7 @@ export class Renderer {
     if (dying) ctx.globalAlpha = Math.max(0, 1 - (t - e.diedAt) / 0.4);
     if (e.k === "d") { this.drawDevice(ctx, e, x, y, t); ctx.globalAlpha = 1; return; }
     let look, key, critter = null, scale = 1;
-    if (e.k === "p") ({ look, key } = playerLook(info.c, info.w, info.o, info.c2));
+    if (e.k === "p") ({ look, key } = playerLook(info.c, info.w, info.o));
     else if (e.k === "m") {
       const def = MONSTERS[info.m];
       if (info.m === "dummy" || !def) { ctx.globalAlpha = 1; return; }
@@ -899,16 +898,11 @@ export class Renderer {
         const s = scale >= 1.5 ? Math.round(scale) : scale;
         const fly = MONSTERS[info.m]?.fly || BOSSES[info.b]?.fly;
         const bob = fly ? Math.sin(t * 3 + e.id) * 3 - 8 : 0;
-        const dx = Math.round(-b.ox * s), dy = Math.round(-b.oy * s + bob), dw = Math.round(b.w * s), dh = Math.round(b.h * s);
-        ctx.drawImage(hurt ? this.whiteOf({ canvas: f }) : f, dx, dy, dw, dh);
-        drawPixelCritterDetails(ctx, info.m ?? info.b, dx, dy, dw, dh, s >= 3 ? 2 : 1, flip);
+        ctx.drawImage(hurt ? this.whiteOf({ canvas: f }) : f, Math.round(-b.ox * s), Math.round(-b.oy * s + bob), Math.round(b.w * s), Math.round(b.h * s));
       } else { ctx.fillStyle = "#8a4"; ctx.fillRect(-8, -16, 16, 16); }
     } else if (look) {
       const s = sprite(look, key, anim, frame, yaw, scale);
       ctx.drawImage(hurt ? this.whiteOf(s) : s.canvas, -s.ox, -s.oy);
-      if (e.k === "p" && look.design) drawPixelOutfit(ctx, look.design, 0, 0, flip, t);
-      else if (e.k === "m") drawPixelMonsterDetails(ctx, MONSTER_DESIGNS[info.m], 0, 0, flip, scale >= 2.8 ? 2 : 1);
-      else if (e.k === "b") drawPixelMonsterDetails(ctx, BOSS_DESIGNS[info.b], 0, 0, flip, scale >= 2.8 ? 2 : 1);
       if (info.el) { ctx.globalAlpha = 0.25 + Math.sin(t * 6) * 0.1; ctx.drawImage(this.whiteOf(s), -s.ox, -s.oy); }
     }
     ctx.restore();

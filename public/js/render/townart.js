@@ -4,9 +4,6 @@ import { G } from "../game.js";
 import { TILE, T } from "/shared/constants.js";
 import { frame, has } from "./dt2.js";
 import { addGlow } from "./glow.js";
-import { sprite } from "./sprites.js";
-import { drawPixelOutfit } from "./looks.js";
-import { NPC_VISUALS } from "/shared/visuals.js";
 
 const S = 2; // 원본 16px → 32px
 const img = (name) => frame("t:" + name);
@@ -292,35 +289,11 @@ export function drawFolk(ctx, f, cx, cy, t) {
   draw(ctx, `vil_${f.who}_${f.dir}_f${fr}`, x, y + 2);
 }
 
-// NPC → 이름별 픽셀 캐릭터. 마을마다 역할과 복장 실루엣을 구분한다.
+// NPC → 마을 사람 그림
 const NPC_VIL = { shop: "woman", smithy: "master", trainer: "monk", gate: "inspector", gate2: "inspector", vault: "princess", enchanter: "princess",
   boatman: "oldman2", boatman2: "oldman", class2_master: "noble", vforge: "villager3", gate3: "inspector", gate4: "inspector",
   boatman3: "villager2", observatory: "villager4", altar: "noble" };
-const NPC_LOOKS = {
-  npc_guard: { armor: ["#8e9fb7", "#66768d", "#46566d", "#2c3b53"], core: ["#355b8b", "#244267", "#172b49"], mark: "#e0c777", weapon: "sword", head: "helm", headColor: "#b7c1cb" },
-  npc_merchant: { armor: ["#d8c59a", "#b8a27a", "#88724f", "#55432e"], core: ["#55704a", "#3e5739", "#293b2a"], mark: "#e1bd67", weapon: null, head: "cap", headColor: "#607447" },
-  npc_smith: { armor: ["#c39a70", "#9c714d", "#705037", "#453021"], core: ["#57514a", "#3b3835", "#272523"], mark: "#d28b4f", weapon: "hammer", head: "band", headColor: "#715239" },
-  npc_trainer: { armor: ["#d1bc91", "#a58b65", "#70583f", "#453322"], core: ["#7d3831", "#572723", "#351817"], mark: "#d9b96e", weapon: "sword", head: "band", headColor: "#9a4339" },
-  npc_classmaster: { armor: ["#d9caa5", "#b5a174", "#81704d", "#4d3d30"], core: ["#594879", "#3d315b", "#251d3b"], mark: "#e5cb7a", weapon: "staff", head: "hat", headColor: "#57477b" },
-  npc_enchanter: { armor: ["#d7c9e8", "#aa99ca", "#74648e", "#43344f"], core: ["#58457a", "#3b2f58", "#241b37"], mark: "#cbb5ec", weapon: "staff", head: "hat", headColor: "#59477f" },
-  npc_arena: { armor: ["#c99d87", "#9c6e64", "#6e4948", "#3d292f"], core: ["#743d4a", "#522b39", "#321b29"], mark: "#e4c16f", weapon: "sword", head: "helm", headColor: "#b18c73" },
-  npc_boatman: { armor: ["#b9c9bd", "#829d98", "#58767a", "#304a50"], core: ["#416a77", "#2e4d5a", "#1d3440"], mark: "#d7c48a", weapon: null, head: "cap", headColor: "#4d7178" },
-  npc_scholar: { armor: ["#d3c9b1", "#a99c7e", "#736850", "#443b2e"], core: ["#525d81", "#394365", "#252d4b"], mark: "#e0ca80", weapon: "staff", head: "hat", headColor: "#4c5879" },
-  npc_altar: { armor: ["#f0e8d2", "#d1c29a", "#a28e5d", "#615139"], core: ["#d4bd7b", "#9b824d", "#66522f"], mark: "#fff0b7", weapon: "mace", head: "mitre", headColor: "#eee6ce" },
-  npc_vault: { armor: ["#9e9bae", "#77778e", "#53536d", "#303047"], core: ["#463d63", "#302848", "#1d192f"], mark: "#bb9de8", weapon: null, head: "hood", headColor: "#403652" },
-  npc_quest: { armor: ["#c9b68d", "#9e8861", "#6f5d40", "#423522"], core: ["#66764b", "#475837", "#2d3b27"], mark: "#d7c47e", weapon: "sword", head: "cap", headColor: "#6b754a" },
-};
 export function drawTownNpc(ctx, o, x, y, t) {
-  const style = NPC_VISUALS[o.name];
-  if (style && NPC_LOOKS[style]) {
-    shadow(ctx, x, y - 1, 10, 3, 0.35);
-    const frameNo = Math.floor(t * 1.5) % 2;
-    const s = sprite({ ...NPC_LOOKS[style], design: style }, "town-npc:" + o.name, "idle", frameNo, 0, 1);
-    const bob = Math.sin(t * 2.4 + x) > 0.6 ? 1 : 0;
-    ctx.drawImage(s.canvas, Math.round(x - s.ox), Math.round(y - s.oy + bob));
-    drawPixelOutfit(ctx, style, x, y + bob, false, t);
-    return true;
-  }
   const who = NPC_VIL[o.id];
   if (!who || !has(`t:vil_${who}_down_f0`)) return false;
   shadow(ctx, x, y - 1, 10, 3, 0.35);
