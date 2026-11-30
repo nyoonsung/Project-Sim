@@ -2,7 +2,7 @@
 // 축복의 제단(장착·강화), 능력치 반영, 결투장 미적용, 저장 데이터 정리, 메시지 검증
 import assert from "node:assert/strict";
 import { ASTRA, CONSTELLATIONS, CONST_BY_KEY, STORY, astraOf, trialFloor, blessingMods, blessUpCost, ASTRA_BOSSES, todayConstellation } from "../shared/astra.js";
-import { DUNGEONS, zoneOf, floorKind, monsterStats, bossStats, BOSSES, effLevel } from "../shared/zones.js";
+import { DUNGEONS, zoneOf, floorKind, monsterStats, bossStats, BOSSES, effLevel, REGION_BOSS_STAT_MULTIPLIERS } from "../shared/zones.js";
 import { newCharacter, makePlayerUnit, sanitizeChar, refreshStats } from "../server/game/player.js";
 import { deriveStats } from "../shared/stats.js";
 import { dealDamage, heal } from "../server/game/combat.js";
@@ -30,6 +30,7 @@ for (const k of CONSTELLATIONS) {
 }
 assert.ok(STORY.prologue.text.length >= 3);
 assert.equal(DUNGEONS[5].max, 65);
+assert.equal(REGION_BOSS_STAT_MULTIPLIERS[5], 20, "아스트라엘 보스 체력·공격력 ×20");
 for (let c = 1; c <= 13; c++) {
   for (let st = 1; st <= 5; st++) {
     const f = trialFloor(c, st);

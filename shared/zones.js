@@ -269,6 +269,12 @@ export const D2_MONSTER_STAT_MULTIPLIER = 1 / 150;
 export const D2_BOSS_STAT_MULTIPLIER = 0.2;
 export const D2_BOSS_HP_REDUCTION = 0.5; // 제2 던전 중간·주요 보스 HP를 현재의 절반으로
 export const D2_BOSS_SPEED_MULTIPLIER = 0.8;
+/** 지역별 보스 능력치 배율: 베르단 제1·제2 던전 ×10, 아스트라엘 ×20 */
+export const REGION_BOSS_STAT_MULTIPLIERS = Object.freeze({
+  3: 10, // 베르단 제1 던전
+  4: 10, // 베르단 제2 던전(기억왕의 지하왕릉)
+  5: 20, // 아스트라엘(성좌의 시련)
+});
 /** 왕릉 전용 난이도 보정: 220레벨 2차 전직·신화 장비 기준. 보스 한 대 ≈ 체력 25~75%, 솔로 처치 1~7분 (같은 레벨 베르단 제1 던전보다 어렵게) */
 export const TOMB_BALANCE = Object.freeze({
   monsterHp: 0.28,
@@ -402,9 +408,17 @@ export function monsterStats(id, floor, party = 1, dungeon = 1) {
 export function bossStats(id, floor, party = 1, dungeon = 1) {
   if (dungeon === 5) {
     const d = BOSSES[id];
+    // 베르단 제1 던전 배율(×10)이 내부 계산에 포함되어 있으므로,
+    // 아스트라엘 목표 배율(×20)에 맞춰 추가로 2배만 적용한다.
     const r = bossStats(d?.astraSrc ?? id, astraF3(floor), party, 3);
     const c = astraOf(floor).c, big = (c >= 13 ? 1.3 : 1) * astraRamp(c);
-    return { ...r, hp: Math.round(r.hp * big), dmg: r.dmg * astraRamp(c), level: effLevel(floor, 5) };
+    const astraOverVerdan = REGION_BOSS_STAT_MULTIPLIERS[5] / REGION_BOSS_STAT_MULTIPLIERS[3];
+    return {
+      ...r,
+      hp: Math.round(r.hp * big * astraOverVerdan),
+      dmg: r.dmg * astraRamp(c) * astraOverVerdan,
+      level: effLevel(floor, 5),
+    };
   }
   const def = BOSSES[id];
   dungeon = normDungeon(dungeon);
@@ -428,8 +442,8 @@ export function bossStats(id, floor, party = 1, dungeon = 1) {
   const vHp = vg ? Math.pow(vg.hp / VERDAN_SCALE.hp0, -0.5) : 1, vDmg = vg ? Math.pow(vg.dmg / VERDAN_SCALE.dmg0, -0.2) : 1;
   const er = erdenBossScale(floor, dungeon);
   return {
-    hp: Math.round(er.hp * baseHp * hpMul * pScale * capBonus * finalHp * verdanRel * vHp * hpBoost(party, effLevel(floor, dungeon)) * bossHpMultiplier * (hard ? D2_BOSS_STAT_MULTIPLIER * D2_BOSS_HP_REDUCTION : 1) * (dungeon === 4 ? TOMB_BALANCE.bossHp : 1)),
-    dmg: er.dmg * baseDmg * (def.mid ? 1.5 : 1.7) * bossDamageMultiplier * finalBossDamageMultiplier * (hard ? D2_BOSS_STAT_MULTIPLIER : 1) * selectedBossDamageMultiplier * vDmg * (dungeon === 4 ? TOMB_BALANCE.bossDamage : 1),
+    hp: Math.round(er.hp * baseHp * hpMul * pScale * capBonus * finalHp * verdanRel * vHp * hpBoost(party, effLevel(floor, dungeon)) * bossHpMultiplier * (hard ? D2_BOSS_STAT_MULTIPLIER * D2_BOSS_HP_REDUCTION : 1) * (dungeon === 4 ? TOMB_BALANCE.bossHp : 1) * (REGION_BOSS_STAT_MULTIPLIERS[dungeon] ?? 1)),
+    dmg: er.dmg * baseDmg * (def.mid ? 1.5 : 1.7) * bossDamageMultiplier * finalBossDamageMultiplier * (hard ? D2_BOSS_STAT_MULTIPLIER : 1) * selectedBossDamageMultiplier * vDmg * (dungeon === 4 ? TOMB_BALANCE.bossDamage : 1) * (REGION_BOSS_STAT_MULTIPLIERS[dungeon] ?? 1),
     xp: (def.xp ?? 25) * 6 * s.xp,
     level: effLevel(floor, dungeon),
   };
