@@ -255,7 +255,7 @@ export class Units3D {
         if (!L) { dbg.noLook++; this.hide(e.id); continue; }
         const animP = e.anim && p.animName !== "idle" ? Math.min(0.99, Math.max(0, (t - e.anim.t0) / Math.max(1e-3, (ANIM_TIME[e.animName] ?? 0.3) * Math.max(1, e.anim.n > 2 ? e.anim.n / 2 : 1)))) : 0;
         const aimQ = Math.round(p.aim / 0.15) * 0.15;
-        const key = [L.body, L.tint ?? "", L.scale, L.hero ? (info.w ?? "") + "|" + (info.o ?? "") + "|" + (info.c ?? "") + "|" + (info.c2 ?? "") : "",
+        const key = [L.body, L.tint ?? "", L.scale, L.hero ? (info.w ?? "") + "|" + (info.o ?? "") + "|" + (info.c ?? "") + "|" + (info.c2 ?? "") + "|" + (L.usKey ?? "") : "",
           p.animName, p.hurt ? 1 : 0, p.flip ? 1 : 0, p.yaw, Math.round(animP * 8), p.moving ? 1 : 0, aimQ].join(",");
         texEntry = bake(key, (g) => {
           g.clearRect(0, 0, CW, CH);

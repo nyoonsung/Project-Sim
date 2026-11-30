@@ -229,7 +229,7 @@ export class Overlay2D {
   /** 아이템·투사체(작은 도형)·빛줄기 */
   drawWorldBits(t) {    const ctx = this.ctx, R = this.pxPerWorld;
     // 바닥 아이템
-    const RANK = { 일반: 0, 희귀: 1, 영웅: 2, 전설: 3, 신화: 4 };
+    const RANK = { 일반: 0, 희귀: 1, 영웅: 2, 전설: 3, 신화: 4, 심연: 4, 유니크: 4 };
     for (const l of G.loot.values()) {
       const pt = this.p(l.x, l.y, 0);
       if (pt.x < -50 || pt.x > this.W + 50 || pt.y < -60 || pt.y > this.H + 60) continue;
