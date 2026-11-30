@@ -333,9 +333,11 @@ async function startGame() {
     const previousCap = cap;
     if (Q.mode === "auto" && Q.level === 0 && !document.hidden) {
       if (cap === 60) {
+        // 최저 품질에서도 프레임 작업이 계속 22ms를 넘으면 오래 버티지 않고 안정적인 30FPS로 전환한다.
         slow = work > 22 ? slow + 1 : Math.max(0, slow - 2);
-        if (slow > 90) { cap = 30; slow = 0; fast = 0; }
+        if (slow > 36) { cap = 30; slow = 0; fast = 0; }
       } else {
+        // 회복은 충분히 여유가 확인된 뒤에만 수행해 30↔60FPS 왕복을 막는다.
         fast = work < 11 ? fast + 1 : 0;
         if (fast > 240) { cap = 60; fast = 0; }
       }

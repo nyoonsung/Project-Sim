@@ -177,6 +177,7 @@ export class FxLayer {
     this.list = [];
     this.scaled = [];
     this.bk = []; // 구운 프레임으로 재생하는 이펙트 (가장 가벼움)
+    this.visibleList = []; // 화면에 닿는 실시간 이펙트만 담는 재사용 버퍼
     this.every = 1; this.n = 0; this.acc = 0; // every=2면 2프레임에 한 번만 계산 (날씨 등 배경)
   }
   /** id 이펙트를 월드 좌표 (x, y)에. o: { a(방향), pal, s(배율), follow(유닛 id), life } */
@@ -266,6 +267,8 @@ export class FxLayer {
     this.bk.length = write;
   }
   render(ctx, camX, camY) {
+    const visible = this.visibleList;
+    visible.length = 0;
     if (this.every > 1 && this.n++ % this.every && this.list.length && !this.scaled.length && !this.bk.length) { ctx.drawImage(this.canvas, 0, 0); return; }
     const now = performance.now() / 1000;
     for (const e of this.bk) {
@@ -285,18 +288,21 @@ export class FxLayer {
     if (this.list.length) {
       const f = this.frame;
       f.ox = Math.floor(camX); f.oy = Math.floor(camY);
-      // 최적화: 화면 전체(23만 픽셀)가 아니라 이펙트들이 있는 범위만 합성·전송
+      // 화면 밖 이펙트는 픽셀 시뮬레이션·합성 대상에서 제외한다.
+      // 화면에 닿는 이펙트만 경계 상자를 만들어 합성 비용을 줄인다.
       let x0 = this.w, y0 = this.h, x1 = 0, y1 = 0;
       for (const e of this.list) {
         const r = (e.R ??= reachOf(e.inst));
         const cx = e.inst.options.x - f.ox, cy = e.inst.options.y - f.oy;
+        if (cx + r < 0 || cy + r < 0 || cx - r > this.w || cy - r > this.h) continue;
+        visible.push(e);
         if (cx - r < x0) x0 = cx - r; if (cy - r < y0) y0 = cy - r; if (cx + r > x1) x1 = cx + r; if (cy + r > y1) y1 = cy + r;
       }
       x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(this.w, Math.ceil(x1)); y1 = Math.min(this.h, Math.ceil(y1));
       if (x1 > x0 && y1 > y0) {
         const full = (x1 - x0) * (y1 - y0) > this.w * this.h * 0.6;
         if (full) clearFrame(f); else clearRect(f, x0, y0, x1, y1);
-        for (const e of this.list) e.inst.draw(f);
+        for (const e of visible) e.inst.draw(f);
         if (full) { composite(f, this.img.data, null); this.ctx.putImageData(this.img, 0, 0); ctx.drawImage(this.canvas, 0, 0); }
         else {
           compositeRect(f, this.img.data, x0, y0, x1, y1);
@@ -306,7 +312,11 @@ export class FxLayer {
       }
     }
     for (const e of this.scaled) {
-      // 확대 이펙트도 실제 픽셀이 나올 수 있는 범위만 초기화·합성한다.
+      // 확대 이펙트도 화면과 겹치지 않으면 별도 픽셀 프레임을 계산하지 않는다.
+      const s = e.s;
+      const dx = e.wx - camX - e.ox * s, dy = e.wy - camY - e.oy * s;
+      const dw = e.cv.width * s, dh = e.cv.height * s;
+      if (dx + dw < 0 || dy + dh < 0 || dx > this.w || dy > this.h) continue;
       // 메타데이터 원점을 기준으로 한 반경이므로 회전·팔레트가 달라도 안전한 경계다.
       const r = e.R ?? (e.R = reachOf(e.inst));
       const ox = e.inst.options.x, oy = e.inst.options.y;
@@ -317,11 +327,10 @@ export class FxLayer {
       e.inst.draw(e.frame);
       compositeRect(e.frame, e.img.data, x0, y0, x1, y1);
       e.ctx.putImageData(e.img, 0, 0, x0, y0, x1 - x0, y1 - y0);
-      const s = e.s;
-      ctx.drawImage(e.cv, Math.round(e.wx - camX - e.ox * s), Math.round(e.wy - camY - e.oy * s), e.cv.width * s, e.cv.height * s);
+      ctx.drawImage(e.cv, Math.round(dx), Math.round(dy), dw, dh);
     }
   }
-  clear() { this.list = []; this.scaled = []; this.bk = []; }
+  clear() { this.list = []; this.scaled = []; this.bk = []; this.visibleList.length = 0; }
 }
 
 // ── 날씨 굽기: 10~12초짜리 반복 화면 효과를 초당 8장, 절반 해상도로 미리 구워 두고 이미지로만 재생

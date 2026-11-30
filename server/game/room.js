@@ -1531,7 +1531,14 @@ export class Room {
       if (u.status?.has("slow") || u.status?.has("root")) flags |= 32;
       if (u.parry && this.now <= u.parry.until) flags |= 64;
       const hp = u.maxHp ? Math.ceil((u.hp / u.maxHp) * 1000) : 1000;
-      us.push(u); strs.push(`[${u.id},${u.x | 0},${u.y | 0},${Math.round((u.facing ?? 0) * 100)},${hp},${flags}]`);
+      const x = u.x | 0, y = u.y | 0, facing = Math.round((u.facing ?? 0) * 100), id = u.id;
+      // 움직임·체력·상태가 그대로면 직전 스냅샷 문자열을 재사용해 20Hz 문자열 할당/GC를 줄인다.
+      let wire = u._flushWire;
+      if (u._flushWireX !== x || u._flushWireY !== y || u._flushWireFacing !== facing || u._flushWireHp !== hp || u._flushWireFlags !== flags || u._flushWireId !== id) {
+        wire = u._flushWire = `[${id},${x},${y},${facing},${hp},${flags}]`;
+        u._flushWireX = x; u._flushWireY = y; u._flushWireFacing = facing; u._flushWireHp = hp; u._flushWireFlags = flags; u._flushWireId = id;
+      }
+      us.push(u); strs.push(wire);
     }
     const crowd = this.players.size > 8, busy = this.players.size > 30;
     const useFlushGrid = this.players.size >= 12 && !this.partyId;
