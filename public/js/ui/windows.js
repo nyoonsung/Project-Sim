@@ -19,6 +19,8 @@ import { deriveStats, defReduction } from "/shared/stats.js";
 import { SKILL_SLOTS, SLOT_KEYS, ITEMS, GRADE_COLOR, INVENTORY_SLOTS, goldCost, goldMul } from "/shared/constants.js";
 import { optInfo, VMODS, VMATS, SIGIL_NAMES, CRAFT_TIERS, CRAFT_SLOTS, VERDAN_RARITY_WEIGHTS } from "/shared/items.js";
 import { RARITY_COLOR, SLOT_NAME, OPTIONS, MYTHIC_EFFECTS, ABYSS_EFFECTS, WEAPON_TYPES, OFFHAND_TYPES, VARIANT_TRAITS, RARITIES, RARITY_WEIGHTS, RARITY_MUL, MATERIALS, ARMOR_NAMES, repairCost, ENH_PCT, ENCHANTS, enchantOdds, enchantCost, specialRerollCost, enhanceOdds, enhanceCost, enhMul, sellPrice, canEquip, MAX_ENH } from "/shared/items.js";
+import { UNIQUES, UNIQUE_DEPTH_MAX, flavorName } from "/shared/uniques.js";
+import { BOSSES } from "/shared/zones.js";
 import { sprite, playerLook } from "../render/sprites.js";
 import { PVP, PVP_PRESETS, presetStats, pvpTier } from "/shared/pvp.js";
 import { ASTRA, CONSTELLATIONS, blessUpCost } from "/shared/astra.js";
@@ -115,6 +117,13 @@ export function itemTip(it, compare) {
   const els = [h("div", { class: "tt-name", style: { color: RARITY_COLOR[it.rarity] } }, `${it.name}${it.enh ? ` +${it.enh}` : ""}`)];
   const type = it.slot === "weapon" ? WEAPON_TYPES[it.type]?.name : it.slot === "offhand" ? OFFHAND_TYPES[it.type]?.name : SLOT_NAME[it.slot];
   els.push(h("div", { class: "tt-sub", text: `${it.rarity} ${SLOT_NAME[it.slot]} · ${type} · 아이템 레벨 ${it.ilvl}` }));
+  const ud = it.unique ? UNIQUES[it.unique] : null;
+  if (ud) {
+    // 보스 유니크: 어느 보스의 것인지, 얼마나 깊은 곳에서 얻었는지, 서명 능력치 성향
+    const boss = BOSSES[ud.id]?.name ?? ud.id;
+    els.push(h("div", { class: "tt-unique", text: `★ ${boss}의 유니크 · 보스 서명: ${flavorName(ud)}` }));
+    if (it.uDepth) els.push(h("div", { class: "tt-sub", text: `획득 깊이 ${it.uDepth} / ${UNIQUE_DEPTH_MAX} (깊을수록 강함) · 장착 시 외형 변화` }));
+  }
   const broken = it.dur != null && it.dur <= 0;
   const m = broken ? 0.3 : enhMul(it.enh);
   const names = { atk: "공격력", def: "방어력", hp: "최대 HP", mp: "최대 MP", crit: "치명타 확률", aspd: "공격 속도" };
@@ -145,7 +154,7 @@ export function itemTip(it, compare) {
   }
   const allowed = it.slot === "weapon" ? WEAPON_TYPES[it.type].cls : it.slot === "offhand" ? OFFHAND_TYPES[it.type].cls : null;
   if (allowed) els.push(h("div", { class: "tt-sub", text: "착용: " + allowed.map((c) => CLASS_INFO[c].name).join(", ") }));
-  if (it.enh < MAX_ENH) { const o = enhanceOdds(it.enh); els.push(h("div", { class: "tt-sub", text: `다음 강화: 성공 ${fmtPct(o.success)} · 파괴 1% · 비용 ${enhanceCost(it, G.char?.level).toLocaleString()}G` })); }
+  if (it.enh < MAX_ENH) { const o = enhanceOdds(it.enh); els.push(h("div", { class: "tt-sub", text: `다음 강화: 성공 ${fmtPct(o.success)} · ${["신화", "심연", "유니크"].includes(it.rarity) ? "폭발(+0)" : "파괴"} 1% · 비용 ${enhanceCost(it, G.char?.level).toLocaleString()}G` })); }
   els.push(h("div", { class: "tt-sub", text: `판매가 ${sellPrice(it)}G${it.locked ? " · 🔒 잠김" : ""}` }));
   return [h("div", {}, ...els)];
 }
@@ -310,7 +319,7 @@ export function openInv(pos = {}) {
       h("div", { class: "flexrow" },
         h("span", { text: `${picked.size}개 선택 · ${pickedGold.toLocaleString()}G` }),
         h("button", { class: "btn primary small", disabled: !picked.size, onclick: () => {
-          const rare = pickedItems.filter((x) => ["영웅", "전설", "신화", "심연"].includes(x.rarity) || x.enh >= 5).length;
+          const rare = pickedItems.filter((x) => ["영웅", "전설", "신화", "심연", "유니크"].includes(x.rarity) || x.enh >= 5).length;
           if (rare && !G.sellConfirm) { G.sellConfirm = true; G.ui.toast?.(`영웅 이상·강화된 아이템 ${rare}개가 섞여 있어요. 정말 팔려면 한 번 더 누르세요.`); setTimeout(() => (G.sellConfirm = false), 4000); return; }
           G.sellConfirm = false;
           send({ t: "sellMany", uids: [...picked] }); picked.clear();
@@ -338,7 +347,7 @@ export function openInv(pos = {}) {
         el.addEventListener("dblclick", () => !multi && send({ t: "equip", uid: it.uid }));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); if (multi || it.locked) return;
           // 영웅 이상·+5 이상은 한 번 더 눌러야 팔림 (어디서든 팔 수 있어서 실수 방지)
-          if ((["영웅", "전설", "신화", "심연"].includes(it.rarity) || it.enh >= 5) && G.sellOne !== it.uid) { G.sellOne = it.uid; setTimeout(() => G.sellOne === it.uid && (G.sellOne = null), 3000); return G.ui.toast?.(`${it.name}: 한 번 더 오른쪽 클릭하면 팔아요.`); }
+          if ((["영웅", "전설", "신화", "심연", "유니크"].includes(it.rarity) || it.enh >= 5) && G.sellOne !== it.uid) { G.sellOne = it.uid; setTimeout(() => G.sellOne === it.uid && (G.sellOne = null), 3000); return G.ui.toast?.(`${it.name}: 한 번 더 오른쪽 클릭하면 팔아요.`); }
           G.sellOne = null; send({ t: "sell", uid: it.uid }); });
         tipOn(el, () => itemTip(it, c.equip[it.slot]));
       }
@@ -386,7 +395,7 @@ export function openHelp() {
     h("h4", { text: "던전" }),
     h("div", { class: "note", text: "1~100층. 5층마다 중간보스, 10층마다 주요 보스가 나와요. 일반층은 큰 투기장에서 몬스터가 웨이브로 몰려와요. 웨이브를 모두 물리치면(90% 처치) 출구 포탈이 열려요. 미니맵을 누르면(M) 큰 지도. 10층 보스를 쓰러뜨리면 안전 구역의 전직소에 갈 수 있고, 다음부터 그 다음 층(11, 21…)에서 바로 시작할 수 있어요." }),
     h("h4", { text: "장비 · 강화" }),
-    h("div", { class: "note", text: "등급: 일반 < 희귀 < 영웅 < 전설 < 신화(드롭 0.5%). 쿨타임 감소 효과는 없어요. 강화는 최대 +99, +n→+n+1 성공 확률 (99−n)%, 파괴 확률은 항상 1%예요(신화는 사라지지 않고 +0으로). 실패하면 단계가 그대로예요." }),
+    h("div", { class: "note", text: "등급: 일반 < 희귀 < 영웅 < 전설 < 신화(드롭 0.5%) · 유니크(보스 전용 0.3%). 쿨타임 감소 효과는 없어요. 강화는 최대 +99, +n→+n+1 성공 확률 (99−n)%, 파괴 확률은 항상 1%예요(신화는 사라지지 않고 +0으로). 실패하면 단계가 그대로예요." }),
     h("h4", { text: "전직" }),
     h("div", { class: "note", text: "모험가로 시작해 10층 전직소에서 검사·권투사·궁수·도적·마법사·성직자·대장장이 중 하나를 고르거나 보류할 수 있어요. 첫 전직을 확정하면 직업이 고정돼요." }),
     h("h4", { text: "베르단 섬 (2차 업데이트)" }),
@@ -446,7 +455,7 @@ export function openSmithy(pos = {}) {
       const o = enhanceOdds(sel.enh), cost = enhanceCost(sel, c.level);
       box = h("div", { class: "enh-box" },
         h("div", { style: { color: RARITY_COLOR[sel.rarity] }, text: `${sel.name} +${sel.enh}` }),
-        sel.enh >= MAX_ENH ? h("div", { text: "최대 강화 +99" }) : h("div", { class: "enh-odds" }, h("span", { class: "s", text: `성공 ${fmtPct(o.success)}` }), h("span", { class: "f", text: `실패 ${fmtPct(o.fail)}` }), h("span", { class: "d", text: ["신화", "심연"].includes(sel.rarity) ? `폭발(+0) ${fmtPct(o.destroy)}` : `파괴 ${fmtPct(o.destroy)}` })),
+        sel.enh >= MAX_ENH ? h("div", { text: "최대 강화 +99" }) : h("div", { class: "enh-odds" }, h("span", { class: "s", text: `성공 ${fmtPct(o.success)}` }), h("span", { class: "f", text: `실패 ${fmtPct(o.fail)}` }), h("span", { class: "d", text: ["신화", "심연", "유니크"].includes(sel.rarity) ? `폭발(+0) ${fmtPct(o.destroy)}` : `파괴 ${fmtPct(o.destroy)}` })),
         h("div", { class: "note", text: `강화 단계마다 기본 능력치 +2%, ${ENH_PCT[sel.slot]?.name ?? "능력치"} +1% · 비용 ${cost.toLocaleString()}G (보유 ${c.gold.toLocaleString()}G)` }),
         h("div", { class: "enh-result " + (lastEnh?.result ?? ""), text: lastEnh ? { success: `성공! +${lastEnh.enh}`, fail: "실패… (단계 유지)", reset: "상위 등급이라 +0으로 (아이템은 그대로)", destroy: "파괴됐어요…" }[lastEnh.result] : "" }),
         h("button", { class: "btn primary", disabled: sel.enh >= MAX_ENH || c.gold < cost, onclick: () => send({ t: "enhance", uid: sel.uid }) }, `강화하기 (+${sel.enh} → +${sel.enh + 1})`));

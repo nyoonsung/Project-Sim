@@ -144,3 +144,30 @@ ok(evs9.some((e) => e.e === "dmg" && e.id === m9.id), "찌르기 조준이 50° 
   ok(enhanceCost({ rarity: "심연", ilvl: 250, enh: 98 }, MAX_LEVEL) === 1_000_000, "강화 1회 비용 최대 100만 골드");
   console.log("GOLD COST SCALING: OK");
 }
+
+// ── 보스 유니크: 보스마다 하나, 깊이(누적 층)가 깊을수록 강함, 외형 정보
+{
+  const { BOSSES } = await import("../shared/zones.js");
+  const U = await import("../shared/uniques.js");
+  const I = await import("../shared/items.js");
+  ok(Object.keys(BOSSES).every((b) => U.UNIQUES[b]) && Object.keys(U.UNIQUES).length === Object.keys(BOSSES).length, "보스마다 유니크 하나씩");
+  ok(I.RARITIES.indexOf("유니크") === 6 && I.RARITIES.indexOf("심연") === 5, "유니크는 맨 뒤 등급(기존 번호 유지)");
+  // 깊이: 제1 던전 100층 < 제2 던전 1층 < … < 성좌 마지막
+  const depths = [[1, 1], [1, 100], [2, 1], [2, 30], [3, 1], [3, 100], [4, 1], [4, 30], [5, 1], [5, 65]].map(([d, f]) => U.uniqueDepth(d, f));
+  ok(depths.every((v, i) => i === 0 || v > depths[i - 1]), "뒤 던전일수록 더 깊음");
+  const R = () => 0.5;
+  const lo = I.rollUnique(R, { boss: "chaos_knight", dungeon: 1, floor: 10, cls: "sword" });
+  const hi = I.rollUnique(R, { boss: "chaos_knight", dungeon: 1, floor: 100, cls: "sword" });
+  const d2 = I.rollUnique(R, { boss: "chaos_knight", dungeon: 2, floor: 1, cls: "sword" });
+  ok(lo.rarity === "유니크" && lo.unique === "chaos_knight" && lo.name === "모르드의 혼돈 파편" && lo.slot === "weapon" && I.CLASS_GEAR.sword.w.includes(lo.type), "직업에 맞는 무기 종류로 생성");
+  ok(hi.base.atk > lo.base.atk && hi.base.dmg > lo.base.dmg && d2.base.atk > hi.base.atk, "깊을수록 기본·서명 능력치가 큼");
+  ok(lo.opts.length === 4 && lo.dur === lo.maxDur && lo.maxDur > 0, "추가 옵션 4개·내구도");
+  const t = I.gearTotals({ weapon: hi });
+  ok(t.dmg >= hi.base.dmg && t.atk > 0, "장착 능력치에 서명 능력치 반영");
+  const sk = U.uniqueSkin(["ogre_king", "chaos_knight", "dungeon_king", "giant_slime", "magma_golem"]);
+  ok(sk.tint && sk.weapon && sk.shield && sk.acc.some(([k]) => k === "crown") && sk.acc.some(([k]) => k === "cape"), "외형: 갑옷 색·무기·방패·머리·등 장식");
+  const g = I.makeItem({ slot: "helmet", rarity: "유니크", ilvl: 50, unique: "dungeon_king", uDepth: 80 });
+  ok(g.unique === "dungeon_king" && g.name === "바엘제논의 던전 왕관" && g.uDepth === 80, "관리자 지정 유니크");
+  ok(I.sellPrice(hi) > I.sellPrice({ ...hi, rarity: "전설" }), "판매가 유니크 > 전설");
+  console.log("BOSS UNIQUE: OK");
+}

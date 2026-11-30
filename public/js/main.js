@@ -217,7 +217,7 @@ const ui = {
   refreshKeys() { if (!G.touch) { HUD.buildHud(); HUD.updateSkillbar(); } },
   onDur() { HUD.updateBars(); for (const id of ["inv", "smithy"]) if (isOpen(id)) refreshWin(id); },
   showVote: HUD.showVote,
-  gotItem(it) { HUD.toast(`획득: ${it.name} [${it.rarity}]`, it.rarity === "심연" ? "abyss" : it.rarity === "신화" ? "mythic" : it.rarity === "전설" ? "legend" : "info"); },
+  gotItem(it) { HUD.toast(`획득: ${it.name} [${it.rarity}]`, it.rarity === "유니크" ? "unique" : it.rarity === "심연" ? "abyss" : it.rarity === "신화" ? "mythic" : it.rarity === "전설" ? "legend" : "info"); },
   onBoss: HUD.updateBoss,
   noRes() {},
   flashSkill: HUD.flashSkill,

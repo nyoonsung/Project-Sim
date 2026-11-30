@@ -5,7 +5,14 @@ import { PATH_DMG } from "../../shared/classes2.js";
 import { PVP } from "../../shared/pvp.js";
 import { CONST_BY_KEY, astraOf } from "../../shared/astra.js";
 import { MONSTERS, BOSSES, monsterStats, bossStats, floorScale, zoneOf, effLevel, normDungeon, dungeonMax, progKeys, D2_MONSTER_STAT_MULTIPLIER, D2_BOSS_STAT_MULTIPLIER, D2_BOSS_SPEED_MULTIPLIER } from "../../shared/zones.js";
-import { rollItem, rollAbyssRelic, rollVerdanItem, ILVL_CAP, VMATS, vmatTier, SIGIL_NAMES } from "../../shared/items.js";
+import { rollItem, rollAbyssRelic, rollVerdanItem, rollUnique, ILVL_CAP, VMATS, vmatTier, SIGIL_NAMES } from "../../shared/items.js";
+import { UNIQUE_DROP_RATE, UNIQUES } from "../../shared/uniques.js";
+/** 장착한 유니크(보스 id) 목록 → 다른 사람 화면의 외형용. 없으면 필드를 보내지 않는다 */
+function uniqueSkinIds(eq) {
+  const us = [];
+  for (const sl of ["weapon", "offhand", "helmet", "armor", "trinket"]) { const id = eq[sl]?.unique; if (id && UNIQUES[id] && !(eq[sl].dur != null && eq[sl].dur <= 0)) us.push(id); }
+  return us.length ? { us } : {};
+}
 import { wearOnDeath } from "./wear.js";
 const KI_BASE = 30; // 내력 기본치
 import { tickStatuses, dealDamage, heal, moveMul, isHardCC, applyStatus, buffSum, giveShield, foe } from "./combat.js";
@@ -181,7 +188,7 @@ export class Room {
     if (u.type === "p") {
       const ch = u.session.char, eq = (u.session.realChar ?? ch).equip ?? {};
       const tt = ch.title != null ? ch.titles?.find((x) => x.id === ch.title) : null;
-      return { id: u.id, k: "p", n: u.name, tt: tt?.text ?? null, tc: tt?.color ?? null, c: ch.cls, mh: u.maxHp, lv: ch.level, w: eq.weapon?.type ?? null, o: eq.offhand?.type ?? null, party: this.partyId ? 1 : 0, ...(u.pvp ? { sd: u.pvp } : {}), ...(ch.cls2 ? { c2: ch.cls2 } : {}), x: u.x | 0, y: u.y | 0 };
+      return { id: u.id, k: "p", n: u.name, tt: tt?.text ?? null, tc: tt?.color ?? null, c: ch.cls, mh: u.maxHp, lv: ch.level, w: eq.weapon?.type ?? null, o: eq.offhand?.type ?? null, ...uniqueSkinIds(eq), party: this.partyId ? 1 : 0, ...(u.pvp ? { sd: u.pvp } : {}), ...(ch.cls2 ? { c2: ch.cls2 } : {}), x: u.x | 0, y: u.y | 0 };
     }
     if (u.type === "m") return { id: u.id, k: "m", n: u.name, m: u.mid, mh: u.maxHp, lv: u.level, el: u.elite ? 1 : 0, x: u.x | 0, y: u.y | 0 };
     if (u.type === "b") return { id: u.id, k: "b", n: u.name, b: u.bid, mh: u.maxHp, lv: u.level, x: u.x | 0, y: u.y | 0 };
@@ -550,6 +557,11 @@ export class Room {
       const it = this.rollGear(p.session.char.cls, tier);
       this.dropLoot(p.userId, it, t.x + (Math.random() * 40 - 20), t.y + (Math.random() * 40 - 20));
     }
+    // 보스 유니크: 그 보스를 잡은 사람마다 0.3% (소환된 보스는 rollDrops 자체가 없음)
+    if (t.type === "b" && t.bid && secureRandom() < UNIQUE_DROP_RATE) {
+      const it = rollUnique(secureRandom, { boss: t.bid, dungeon: this.dungeon, floor: this.floor, cls: p.session.char.cls });
+      if (it) this.dropLoot(p.userId, it, t.x + (Math.random() * 30 - 15), t.y + (Math.random() * 30 - 15));
+    }
     // 소모품 소량
     if (Math.random() < (t.boss ? 1 : 0.04)) this.dropLoot(p.userId, { cons: "hp_potion", n: t.boss ? 2 : 1 }, t.x + (Math.random() * 30 - 15), t.y + 10);
   }
@@ -590,7 +602,7 @@ export class Room {
     this.loot.set(l.id, l);
     const p = [...this.players.values()].find((q) => q.userId === userId);
     if (p) p.session.send({ t: "ev", list: [{ e: "loot", ...this.lootDesc(l) }] });
-    if (["심연", "신화", "전설"].includes(item.rarity)) this.ev({ e: "msg", text: `${p?.name ?? "?"}님에게 ${item.rarity} 아이템 [${item.name}]이(가) 떨어졌어요!`, kind: item.rarity === "심연" ? "abyss" : item.rarity === "신화" ? "mythic" : "legend" });
+    if (["유니크", "심연", "신화", "전설"].includes(item.rarity)) this.ev({ e: "msg", text: `${p?.name ?? "?"}님에게 ${item.rarity} 아이템 [${item.name}]이(가) 떨어졌어요!`, kind: item.rarity === "유니크" ? "unique" : item.rarity === "심연" ? "abyss" : item.rarity === "신화" ? "mythic" : "legend" });
   }
   lootDesc(l) {
     const it = l.item;
