@@ -193,12 +193,9 @@ export function uniqueSkin(ids) {
     if (d.slot === "weapon") out.weapon = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
     else if (d.slot === "offhand") {
       out.shield = { id: d.id, art: d.art, theme: d.theme, col: d.col, hi: d.hi, dark: d.dark };
-      out.acc.push(["runes", d.col]);
-    } else if (d.slot === "helmet") out.acc.push([d.head, d.head === "crown" ? d.hi : d.col]);
-    else if (d.slot === "armor") {
+    } else if (d.slot === "armor") {
       out.tint = { m: mix(d.col, "#ffffff", 0.28), s: d.dark };
-      out.acc.push([d.back, d.back === "wings" ? d.col : d.dark]);
-    } else if (d.slot === "trinket") out.acc.push([d.aura, d.col]);
+    }
   }
   return out;
 }
