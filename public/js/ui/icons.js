@@ -1,4 +1,5 @@
 // 아이템 아이콘 (작은 픽셀 그림)
+import { UNIQUES } from "/shared/uniques.js";
 
 const cache = new Map();
 const P = (g, c, x, y, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -138,18 +139,20 @@ export function materialAccent(it) {
 
 export function itemIcon(it) {
   const mi = matIndex(it);
-  const key = `${it.slot}|${it.type}|${it.variant}|${it.rarity}|${mi}|${it.relic ?? ""}|${it.relicColor ?? ""}|${it.title ?? ""}|${it.ench ?? ""}`;
+  const key = `${it.slot}|${it.type}|${it.variant}|${it.rarity}|${mi}|${it.relic ?? ""}|${it.relicColor ?? ""}|${it.title ?? ""}|${it.ench ?? ""}|${it.unique ?? ""}`;
+  const ud = it.unique ? UNIQUES[it.unique] : null;
   if (cache.has(key)) return cache.get(key);
   const cv = document.createElement("canvas");
   cv.width = N; cv.height = N;
   const g = cv.getContext("2d");
   const B = makeBuf();
   shape(B, it);
-  const gem = GEM[it.rarity] ?? (it.rarity === "심연" ? ["#efffff", "#8efff2", "#36c8c0", "#12666c"] : null);
+  // 유니크: 보석·천 색을 그 보스의 색으로
+  const gem = ud ? [ud.hi, ud.col, ud.col, ud.dark] : GEM[it.rarity] ?? (it.rarity === "심연" ? ["#efffff", "#8efff2", "#36c8c0", "#12666c"] : null);
   const RAMP = { M: MAT_RAMP[mi], W: WOOD, G: GOLD, L: LEATHER, S: STRING, P: PAPER, K: CORE, C: CLOTH[it.rarity] ?? CLOTH.일반, R: gem ?? MAT_RAMP[mi] };
   const at = (x, y) => (x < 0 || y < 0 || x >= N || y >= N ? null : B.c[y * N + x]);
   // 오라 (전설·신화·제2 던전 유물): 외곽선 바깥으로 은은한 빛. 유물은 유물 고유 색
-  const aura = it.relic ? it.relicColor ?? "#ff75d8" : (TITLE_AURA[it.title] ?? AURA[it.rarity]);
+  const aura = ud ? ud.col : it.relic ? it.relicColor ?? "#ff75d8" : (TITLE_AURA[it.title] ?? AURA[it.rarity]);
   if (aura) {
     // 부드러운 빛: 외곽선 바깥으로 갈수록 옅게 (대각선 방향은 더 옅게)
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -197,6 +200,8 @@ export function itemIcon(it) {
   }
   // 제2 던전 유물 표시: 오른쪽 아래 작은 마름모 (유물 색)
   if (it.relic) { const rc = it.relicColor ?? "#ff75d8"; P(g, "#0a0612", 14, 15, 3, 1); P(g, "#0a0612", 15, 14, 1, 3); P(g, "#ffffff", 15, 15); g.globalAlpha = 0.85; P(g, rc, 14, 15); P(g, rc, 16, 15); P(g, rc, 15, 14); P(g, rc, 15, 16); g.globalAlpha = 1; }
+  // 보스 유니크 표시: 오른쪽 위 금빛 별
+  if (ud) { P(g, "#140c00", 13, 0, 5, 5); P(g, "#ffd84d", 15, 0, 1, 5); P(g, "#ffd84d", 13, 2, 5, 1); P(g, "#ffffff", 15, 2); }
   cache.set(key, cv);
   return cv;
 }

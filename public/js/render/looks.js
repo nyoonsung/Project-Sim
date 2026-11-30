@@ -1,5 +1,44 @@
 // 직업·몬스터·보스 → 0x72 스프라이트 + 색. 무기는 손에 들고 조준 방향으로 휘두른다.
 import { dtReady, has, frame, animName, drawFoot } from "./dt2.js";
+import { uniqueSkin } from "/shared/uniques.js";
+
+// 장착한 유니크 조합 → 외형 (조합별로 한 번만 계산)
+const skinCache = new Map();
+function skinOf(ids) {
+  const key = ids.join(",");
+  let v = skinCache.get(key);
+  if (!v) { v = uniqueSkin(ids); v.key = key; skinCache.set(key, v); }
+  return v;
+}
+/** 장신구 합치기: 같은 종류는 유니크 쪽이 이긴다. 유니크 장신구는 [종류, 색, 1]로 표시 */
+function mergeAcc(base, extra) {
+  if (!extra?.length) return base;
+  const m = new Map((base ?? []).map((a) => [a[0], a]));
+  for (const [k, c] of extra) m.set(k, [k, c, 1]);
+  return [...m.values()];
+}
+// 머리 장식(왕관·뿔 등)은 발에서 56px 위를 머리 꼭대기로 보고 그려져 있다(실제 몸은 그보다 낮음)
+// → 유니크 머리 장식은 몸마다 실제 머리 꼭대기(그림에서 잰 높이)에 얹는다
+const HEAD_ACC = new Set(["crown", "halo", "thorns", "horns", "plume", "eyes", "glint"]);
+const headTop = new Map();
+function headDy(body, scale) {
+  const k = body + "|" + scale;
+  if (headTop.has(k)) return headTop.get(k);
+  const top = (b) => {
+    const c = frame(b + "_idle_anim_f0");
+    if (!c) return null;
+    try {
+      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 40) return (c.height - y) * scale;
+    } catch {}
+    return null;
+  };
+  const me = top(body);
+  if (me == null) return 0;
+  const v = 56 - me - 2;   // 장식 기준선(발 위 56px)을 실제 머리 꼭대기 2px 위로
+  headTop.set(k, v);
+  return v;
+}
 
 const TINT = {
   bone: { m: "#f4ead0" }, fire: { m: "#ffb080", s: "#300800" }, ice: { m: "#b4dcff", s: "#081830" }, storm: { m: "#c4c4ff", s: "#101040" },
@@ -71,7 +110,11 @@ export function dtLookFor(e) {
   const info = e.info ?? {};
   if (e.k === "p") {
     const h = HERO[info.c] ?? HERO.adventurer, h2 = info.c2 ? HERO2[info.c2] : null;
-    return { body: h.body, tint: h2?.tint ?? h.tint ?? null, scale: 2, hero: true, weapon: info.w, off: info.o, acc: h2?.acc ?? null };
+    const sk = Array.isArray(info.us) && info.us.length ? skinOf(info.us) : null;
+    return {
+      body: h.body, tint: sk?.tint ?? h2?.tint ?? h.tint ?? null, scale: 2, hero: true, weapon: info.w, off: info.o,
+      acc: mergeAcc(h2?.acc ?? null, sk?.acc), wskin: sk?.weapon ?? null, shskin: sk?.shield ?? null, usKey: sk?.key ?? "",
+    };
   }
   if (e.k === "m") { const m = MON[info.m]; if (!m || !has(m[0] + "_idle_anim_f0")) return null; return { body: m[0], tint: m[1] ?? null, scale: info.el ? 2.3 : 2 }; }
   if (e.k === "b") { const b = BOSS[info.b]; if (!b) return null; return { body: b[0], tint: b[1] ?? null, scale: b[2] }; }
@@ -94,10 +137,10 @@ export function drawDT(ctx, e, L, x, y, st) {
   const behind = w && Math.sin(w.rot - Math.PI / 2) < -0.35 && !w.front;
   if (w && behind) drawWeapon(ctx, w, st);
   if (L.acc) for (const [k, c] of L.acc) if (BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y, flip, t, seed);
-  if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip); // 방패는 등 뒤 팔에 (몸 뒤)
+  if (L.hero && L.off === "shield") drawShield(ctx, x, y, flip, L.shskin, t); // 방패는 등 뒤 팔에 (몸 뒤)
   drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { tint: L.tint, white: hurt, scale: L.scale, flip });
   if (st.glow) { ctx.globalAlpha = st.glow; drawFoot(ctx, name, Math.round(x + lx), Math.round(y + ly), { white: true, scale: L.scale, flip }); ctx.globalAlpha = 1; }
-  if (L.acc) for (const [k, c] of L.acc) if (!BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y + (moving ? Math.round(Math.sin(t * 22)) : 0), flip, t, seed);
+  if (L.acc) for (const [k, c, u] of L.acc) if (!BACK_ACC.has(k)) drawAcc(ctx, k, c, x, y + (moving ? Math.round(Math.sin(t * 22)) : 0) + (u && HEAD_ACC.has(k) ? headDy(L.body, L.scale) : 0), flip, t, seed);
   if (w && !behind) drawWeapon(ctx, w, st);
 }
 
@@ -107,7 +150,7 @@ function weaponPose(L, x, y, st) {
   const dir = flip ? -1 : 1;
   const k = L.scale / 2;
   const hx = x + dir * 7 * k, hy = y - 22 * k + (st.moving ? Math.round(Math.sin(t * 22) * 1) : 0);
-  const pose = { type, hx, hy, rot: aim + Math.PI / 2, ox: 0, oy: 0, trail: null, glow: 0, front: false, k };
+  const pose = { type, hx, hy, rot: aim + Math.PI / 2, ox: 0, oy: 0, trail: null, glow: 0, front: false, k, skin: L.wskin ?? null, t };
   if (type === "bow") { pose.rot = aim; pose.hx = x + Math.cos(aim) * 10; pose.hy = y - 22 + Math.sin(aim) * 6; pose.pull = anim?.name === "shoot" ? Math.sin(Math.min(1, anim.p) * Math.PI) : 0; return pose; }
   if (!anim) {
     // 평소: 조준 방향으로 비스듬히 듦
@@ -150,30 +193,55 @@ function weaponPose(L, x, y, st) {
 
 function drawWeapon(ctx, w, st) {
   if (w.type === "knuckle" || !w.type) {
-    // 맨손: 주먹 하나
+    // 맨손: 주먹 하나 (유니크 무기면 보스 색 건틀릿 + 빛)
+    if (w.skin) {
+      const fx = Math.round(w.hx + w.ox), fy = Math.round(w.hy + w.oy);
+      ctx.save(); ctx.globalAlpha = 0.35 + Math.sin((w.t ?? 0) * 5) * 0.12; ctx.fillStyle = w.skin.col; ctx.fillRect(fx - 6, fy - 6, 12, 12); ctx.restore();
+      ctx.fillStyle = w.skin.dark; ctx.fillRect(fx - 4, fy - 4, 8, 8);
+      ctx.fillStyle = w.skin.col; ctx.fillRect(fx - 3, fy - 3, 6, 6);
+      ctx.fillStyle = w.skin.hi; ctx.fillRect(fx - 2, fy - 3, 2, 2);
+      return;
+    }
     ctx.fillStyle = "#e8c8a0"; ctx.fillRect(Math.round(w.hx + w.ox - 3), Math.round(w.hy + w.oy - 3), 6, 6);
     ctx.fillStyle = "#000"; ctx.globalAlpha = 0.5; ctx.fillRect(Math.round(w.hx + w.ox - 3), Math.round(w.hy + w.oy + 2), 6, 1); ctx.globalAlpha = 1;
     return;
   }
   if (w.type === "bow") return drawBow(ctx, w);
   const sp = WEAPON[w.type] ?? WEAPON.sword;
-  const c = frame(sp, null, false);
+  const sk = w.skin;
+  const c = frame(sp, sk ? { m: sk.col, s: sk.dark } : null, false);
   if (!c) return;
   const S = 1.6 * (w.k ?? 1), ww = c.width * S, hh = c.height * S;
-  // 휘두름 궤적
+  // 휘두름 궤적 (유니크 무기는 보스 색)
   if (w.trail) {
     const r = hh * 0.75;
     ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 5; ctx.lineCap = "round";
+    ctx.strokeStyle = sk ? sk.col : "rgba(255,255,255,0.55)"; ctx.lineWidth = 5; ctx.lineCap = "round";
+    if (sk) ctx.globalAlpha = 0.6;
     ctx.beginPath(); ctx.arc(w.hx, w.hy, r, w.trail.a0, w.trail.a1, w.trail.ccw); ctx.stroke();
-    ctx.strokeStyle = "rgba(255,240,200,0.9)"; ctx.lineWidth = 2;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = sk ? sk.hi : "rgba(255,240,200,0.9)"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(w.hx, w.hy, r, w.trail.a1 - (w.trail.ccw ? -0.5 : 0.5), w.trail.a1, w.trail.ccw); ctx.stroke();
     ctx.restore();
   }
   ctx.save();
   ctx.translate(Math.round(w.hx + w.ox), Math.round(w.hy + w.oy));
   ctx.rotate(w.rot);
+  if (sk) {
+    // 유니크 무기: 칼날을 따라 맥동하는 보스 색 테두리 빛
+    const gl = glowOf(c, sk.col);
+    ctx.globalAlpha = 0.55 + Math.sin((w.t ?? 0) * 4) * 0.2;
+    ctx.drawImage(gl, Math.round(-ww / 2 - 2 * S), Math.round(-hh * 0.82 - 2 * S), ww + 4 * S, hh + 4 * S);
+    ctx.globalAlpha = 1;
+  }
   ctx.drawImage(c, Math.round(-ww / 2), Math.round(-hh * 0.82), ww, hh);
+  if (sk) {
+    // 칼끝 반짝임
+    const k = ((w.t ?? 0) * 0.8) % 1;
+    ctx.globalAlpha = Math.sin(k * Math.PI);
+    ctx.fillStyle = sk.hi; ctx.fillRect(-1, Math.round(-hh * 0.82 + hh * (0.15 + k * 0.6)), 2, 2);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
   if (w.glow > 0.05) {
     const tx = w.hx + Math.sin(w.rot) * hh * 0.8, ty = w.hy - Math.cos(w.rot) * hh * 0.8;
@@ -183,15 +251,35 @@ function drawWeapon(ctx, w, st) {
   }
 }
 
+/** 스프라이트 둘레로 2px 번지는 색 빛 (유니크 무기용, 색·그림별로 한 번만 만든다) */
+const glowCache = new Map();
+function glowOf(src, col) {
+  const key = col + "|" + src.width + "x" + src.height + "|" + (src._gid ??= Math.random());
+  let g = glowCache.get(key);
+  if (g) return g;
+  const w = src.width + 4, h = src.height + 4;
+  g = document.createElement("canvas"); g.width = w; g.height = h;
+  const c = g.getContext("2d");
+  // 실루엣을 사방으로 1~2px 밀어 찍은 뒤 색을 입힌다
+  for (const [dx, dy, a] of [[-2, 0, 0.5], [2, 0, 0.5], [0, -2, 0.5], [0, 2, 0.5], [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1], [-1, 0, 1], [1, 0, 1], [0, -1, 1], [0, 1, 1]]) { c.globalAlpha = a; c.drawImage(src, 2 + dx, 2 + dy); }
+  c.globalAlpha = 1; c.globalCompositeOperation = "source-in"; c.fillStyle = col; c.fillRect(0, 0, w, h);
+  if (glowCache.size > 64) glowCache.delete(glowCache.keys().next().value);
+  glowCache.set(key, g);
+  return g;
+}
+
 function drawBow(ctx, w) {
   ctx.save();
   ctx.translate(Math.round(w.hx), Math.round(w.hy));
   ctx.rotate(w.rot);
   const pull = (w.pull ?? 0) * 6;
-  ctx.strokeStyle = "#2a1608"; ctx.lineWidth = 4;
+  const sk = w.skin;
+  if (sk) { ctx.globalAlpha = 0.4 + Math.sin((w.t ?? 0) * 4) * 0.15; ctx.strokeStyle = sk.col; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(-4, 0, 13, -1.25, 1.25); ctx.stroke(); ctx.globalAlpha = 1; }
+  ctx.strokeStyle = sk ? sk.dark : "#2a1608"; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(-4, 0, 13, -1.25, 1.25); ctx.stroke();
-  ctx.strokeStyle = "#a8743a"; ctx.lineWidth = 2;
+  ctx.strokeStyle = sk ? sk.col : "#a8743a"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(-4, 0, 13, -1.25, 1.25); ctx.stroke();
+  if (sk) { ctx.fillStyle = sk.hi; ctx.fillRect(-4 + Math.round(Math.cos(1.25) * 13) - 1, -Math.round(Math.sin(1.25) * 13) - 1, 2, 2); ctx.fillRect(-4 + Math.round(Math.cos(1.25) * 13) - 1, Math.round(Math.sin(1.25) * 13) - 1, 2, 2); }
   ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 1;
   const ex = -4 + Math.cos(1.25) * 13, ey = Math.sin(1.25) * 13;
   ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(-pull, 0); ctx.lineTo(ex, ey); ctx.stroke();
@@ -199,8 +287,18 @@ function drawBow(ctx, w) {
   ctx.restore();
 }
 
-function drawShield(ctx, x, y, flip) {
+function drawShield(ctx, x, y, flip, sk = null, t = 0) {
   const sx = Math.round(x + (flip ? 3 : -13)), sy = Math.round(y - 30);
+  if (sk) {
+    // 유니크 방패: 보스 색 방패 + 가운데 문장 + 은은한 빛
+    ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(t * 3) * 0.1; ctx.fillStyle = sk.col; ctx.fillRect(sx - 3, sy - 3, 16, 20); ctx.restore();
+    ctx.fillStyle = sk.dark; ctx.fillRect(sx - 1, sy - 1, 12, 16);
+    ctx.fillStyle = sk.col; ctx.fillRect(sx, sy, 10, 13); ctx.fillRect(sx + 1, sy + 13, 8, 1); ctx.fillRect(sx + 3, sy + 14, 4, 1);
+    ctx.fillStyle = sk.hi; ctx.fillRect(sx + 1, sy + 1, 2, 10);
+    ctx.fillStyle = sk.dark; ctx.fillRect(sx + 4, sy + 3, 2, 7); ctx.fillRect(sx + 2, sy + 5, 6, 2);
+    ctx.fillStyle = sk.hi; ctx.fillRect(sx + 4, sy + 5, 2, 2);
+    return;
+  }
   ctx.fillStyle = "#1a0e06"; ctx.fillRect(sx - 1, sy - 1, 12, 16);
   ctx.fillStyle = "#8a5a32"; ctx.fillRect(sx, sy, 10, 14);
   ctx.fillStyle = "#a8743e"; ctx.fillRect(sx + 1, sy + 1, 3, 12);

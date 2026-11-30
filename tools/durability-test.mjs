@@ -4,7 +4,7 @@ import {
   MYTHIC_EFFECTS, ABYSS_EFFECTS, rollMythicEffect, rollAbyssEffect, specialRerollCost, ensureAbyss, rollAbyssRelic,
 } from "../shared/items.js";
 
-const expected = [450, 540, 630, 720, 1080, 1200];
+const expected = [450, 540, 630, 720, 1080, 1200, 1320]; // 유니크 1320
 for (let i = 0; i < RARITIES.length; i++) {
   const item = { slot: "weapon", rarity: RARITIES[i] };
   assert.equal(maxDurability(item), expected[i], `${RARITIES[i]} max durability`);
@@ -25,7 +25,7 @@ for (let i = 0; i < RARITIES.length; i++) {
 
 
 // V2 items (the immediately previous 3x/4x durability) retain their remaining percentage.
-const previousV2 = [300, 360, 420, 480, 720, 800];
+const previousV2 = [300, 360, 420, 480, 720, 800, 880];
 for (let i = 0; i < RARITIES.length; i++) {
   const item = { slot: "armor", rarity: RARITIES[i], dur: previousV2[i] * 0.4, maxDur: previousV2[i], durV: 2 };
   ensureDur(item);

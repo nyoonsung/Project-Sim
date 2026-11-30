@@ -5,6 +5,7 @@ import { itemTip } from "./ui/windows.js";
 import { itemIcon } from "./ui/icons.js";
 import { CLASS_INFO, STATS } from "/shared/classes.js";
 import { MATERIALS, RARITIES, SLOT_NAME, SLOTS, WEAPON_TYPES, OFFHAND_TYPES, ARMOR_NAMES, VARIANT_TRAITS, RARITY_OPTS, OPTIONS, MYTHIC_EFFECTS, MYTHIC_TITLE_LIST, ENCHANTS, MAX_ENH, makeItem, optionMax, VMATS, SIGIL_NAMES } from "/shared/items.js";
+import { UNIQUES } from "/shared/uniques.js";
 import { PATHS } from "/shared/classes2.js";
 import { ASTRA, CONSTELLATIONS } from "/shared/astra.js";
 import { ITEMS, TITLE_COLORS, INVENTORY_SLOTS } from "/shared/constants.js";
@@ -342,7 +343,7 @@ boot();
 const isPct = (k) => OPTIONS[k].fmt(0.1).includes("%");
 function exactGiveBox(c, act) {
   const field = (lbl, el) => [h("span", { text: lbl }), el];
-  const st = { slot: "weapon", type: "sword", variant: 0, rarity: "전설", ilvl: Math.max(1, c?.level || 1), enh: 0, opts: [], mythic: Object.keys(MYTHIC_EFFECTS)[0], title: MYTHIC_TITLE_LIST[0], ench: "", mat: "" };
+  const st = { slot: "weapon", type: "sword", variant: 0, rarity: "전설", ilvl: Math.max(1, c?.level || 1), enh: 0, opts: [], mythic: Object.keys(MYTHIC_EFFECTS)[0], title: MYTHIC_TITLE_LIST[0], ench: "", mat: "", unique: "", uDepth: 100 };
   const form = h("div", { class: "form" }), preview = h("div", { class: "gm-preview" });
   const sel = (val, list, on) => { const e = h("select", { onchange: () => on(e.value) }, ...list.map(([v, t]) => h("option", { value: v, ...(String(v) === String(val) ? { selected: true } : {}) }, t))); return e; };
   const num = (val, min, max, on, step = 1) => h("input", { type: "number", min, max, step, value: val, oninput: (e) => on(e.target.value) });
@@ -374,6 +375,13 @@ function exactGiveBox(c, act) {
       ...(st.rarity === "신화" ? [
         ["신화 효과", sel(st.mythic, Object.entries(MYTHIC_EFFECTS).map(([k, v]) => [k, `${v.name} — ${v.desc}`]), (v) => { st.mythic = v; upd(); })],
         ["이름 앞말", sel(st.title, MYTHIC_TITLE_LIST.map((t) => [t, t]), (v) => { st.title = v; upd(); })]] : []),
+      ...(st.rarity === "유니크" ? (() => {
+        // 보스 유니크: 이 부위의 유니크 중에서 고른다 + 획득 깊이(1~325)
+        const list = Object.values(UNIQUES).filter((d) => d.slot === st.slot);
+        if (!list.some((d) => d.id === st.unique)) st.unique = list[0]?.id ?? "";
+        return [["보스 유니크", sel(st.unique, list.map((d) => [d.id, d.name]), (v) => { st.unique = v; upd(); })],
+          ["획득 깊이", num(st.uDepth, 1, 325, (v) => { st.uDepth = Math.max(1, Math.min(325, +v || 1)); upd(); })]];
+      })() : []),
       ["인챈트", sel(st.ench, [["", "없음"], ...Object.entries(ENCHANTS).map(([k, v]) => [k, `${v.name} — ${v.desc}`])], (v) => { st.ench = v; upd(); })],
     ];
     form.replaceChildren(...rows.flatMap(([k, el]) => field(k, el)));

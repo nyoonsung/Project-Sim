@@ -1,8 +1,11 @@
 // 장비 아이템: 등급(일반~신화), 옵션, 강화(최대 +99). 쿨타임 감소 효과는 이 게임에 존재하지 않는다.
 import { goldCost } from "./constants.js";
+import { UNIQUES, uniqueDepth, uniqueIlvl, uniqueSignature } from "./uniques.js";
 
-export const RARITIES = ["일반", "희귀", "영웅", "전설", "신화", "심연"];
-export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8" };
+// 유니크(보스 전용)는 맨 뒤에 붙여 기존 등급 번호를 바꾸지 않는다
+export const RARITIES = ["일반", "희귀", "영웅", "전설", "신화", "심연", "유니크"];
+export const RARITY_COLOR = { 일반: "#c9d1d9", 희귀: "#58a6ff", 영웅: "#d2a8ff", 전설: "#ffb347", 신화: "#ff5a6e", 심연: "#70f4e8", 유니크: "#ffd84d" };
+export const UNIQUE_RI = 6;
 // 드롭 등급 확률(합 100). 신화는 항상 0.5%
 export const RARITY_WEIGHTS = {
   normal: [62, 26, 9, 2.5, 0.5],
@@ -15,11 +18,11 @@ export const VERDAN_RARITY_WEIGHTS = {
   elite: [36, 38, 20.5, 3.5, 1.5, 0.5],
   boss: [16, 46, 32.5, 3.5, 1.5, 0.5],
 };
-export const RARITY_MUL = [1, 1.12, 1.26, 1.42, 3.7, 5.22]; // 기존 심연 깡스탯 대비 1.2배 상향
+export const RARITY_MUL = [1, 1.12, 1.26, 1.42, 3.7, 5.22, 4.4]; // 기존 심연 깡스탯 대비 1.2배 상향 · 유니크 4.4
 export const MYTHIC_OPT_MUL = 2;                              // 신화 추가 옵션 값 2배
 const MYTHIC_V = 3;                                           // 신화 성능 버전 (옛 신화를 한 번만 올려 주기용)
 const ABYSS_V = 3;                                             // 심연 깡스탯 1.2배 상향 마이그레이션 버전
-export const RARITY_OPTS = [0, 1, 2, 3, 4, 5];              // 추가 옵션 수
+export const RARITY_OPTS = [0, 1, 2, 3, 4, 5, 4];           // 추가 옵션 수 (유니크 4 + 보스 서명 능력치)
 
 export const SLOTS = ["weapon", "offhand", "helmet", "armor", "trinket"];
 export const SLOT_NAME = { weapon: "무기", offhand: "보조장비", helmet: "투구", armor: "갑옷", trinket: "장신구" };
@@ -220,6 +223,7 @@ export function baseStats(slot, type, ilvl, rarityIndex, variant = 1) {
 
 /** 아이템 이름 */
 export function itemName(it) {
+  if (typeof it.uniqueName === "string" && it.uniqueName) return it.uniqueName;
   if (typeof it.relicName === "string" && it.relicName) return it.relicName;
   // 재료 이름: 관리자가 정한 게 있으면 그대로(it.mat), 아니면 아이템 레벨에 따라
   const mat = Number.isInteger(it.mat) && MATERIALS[it.mat] ? MATERIALS[it.mat] : MATERIALS[Math.min(MATERIALS.length - 1, Math.floor((it.ilvl - 1) / 10))];
@@ -303,12 +307,46 @@ export function makeItem(spec) {
     it.abyssV = ABYSS_V;
     it.abyssEffects = effects;
   }
+  if (ri === UNIQUE_RI) {
+    // 관리자 지정: 보스를 고르지 않았으면 같은 부위의 첫 유니크
+    const def = UNIQUES[spec.unique]?.slot === slot ? UNIQUES[spec.unique] : Object.values(UNIQUES).find((d) => d.slot === slot);
+    applyUnique(it, def, Number(spec.uDepth) || ilvl);
+  }
   if (spec.ench && ENCHANTS[spec.ench]) it.ench = spec.ench;
   const mat = Number(spec.mat);
   if (Number.isInteger(mat) && mat >= 0 && mat < MATERIALS.length) it.mat = mat; // 재료 이름 고정 (신화가 레벨 따라 커져도 유지)
   it.name = itemName(it);
   it.dur = it.maxDur = maxDurability(it);
   it.durV = DURABILITY_VERSION;
+  return it;
+}
+
+/** 유니크 정의를 장비에 입힌다: 이름·보스·깊이 + 서명 능력치를 기본 능력치에 더함 */
+function applyUnique(it, def, depth) {
+  if (!def) return it;
+  it.unique = def.id;
+  it.uniqueName = def.name;
+  it.uDepth = Math.max(1, Math.floor(depth));
+  for (const [k, v] of Object.entries(uniqueSignature(def, it.uDepth, it.ilvl))) it.base[k] = +((it.base[k] ?? 0) + v).toFixed(3);
+  it.name = def.name;
+  return it;
+}
+/**
+ * 보스 유니크 드롭: 그 보스의 유니크 하나. 무기·보조장비 종류는 줍는 사람 직업에 맞춘다.
+ * opts: { boss, dungeon, floor, cls }
+ */
+export function rollUnique(R, { boss, dungeon = 1, floor = 1, cls = "adventurer" } = {}) {
+  const def = UNIQUES[boss];
+  if (!def) return null;
+  const depth = uniqueDepth(dungeon, floor);
+  const ilvl = Math.min(ILVL_CAP, uniqueIlvl(depth));
+  const gear = CLASS_GEAR[cls] ?? CLASS_GEAR.adventurer;
+  const type = def.slot === "weapon" ? pick(R, gear.w) : def.slot === "offhand" ? pick(R, gear.o) : undefined;
+  const variant = ["helmet", "armor", "trinket"].includes(def.slot) ? Math.floor(R() * 4) : 0;
+  const it = makeItem({ slot: def.slot, type, variant, rarity: "유니크", ilvl, unique: def.id, uDepth: depth });
+  if (!it) return null;
+  it.opts = rollOptions(R, ilvl, UNIQUE_RI);
+  it.dur = it.maxDur = maxDurability(it);
   return it;
 }
 

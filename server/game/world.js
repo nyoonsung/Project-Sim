@@ -1228,7 +1228,7 @@ export class World {
     const it = { ...item, uid: c.nextUid++ };
     c.inv.push(it);
     this.saveSoon(s); // 주운 장비는 바로 저장 (1초에 한 번까지)
-    if (["전설", "신화", "심연"].includes(it.rarity)) itemLog(s.userId, "drop", { name: it.name, rarity: it.rarity, ilvl: it.ilvl });
+    if (["전설", "신화", "심연", "유니크"].includes(it.rarity)) itemLog(s.userId, "drop", { name: it.name, rarity: it.rarity, ilvl: it.ilvl });
     s.send({ t: "ev", list: [{ e: "got", item: it }] });
     this.sendChar(s);
     s.dirty = true;
@@ -1273,7 +1273,7 @@ export class World {
     c.inv.splice(i, 1);
     c.gold = (Number.isFinite(c.gold) ? c.gold : 0) + g;
     const enh = Number.isFinite(it.enh) ? it.enh : 0;
-    if (["전설", "신화", "심연"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
+    if (["전설", "신화", "심연", "유니크"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
     this.sendChar(s);
     s.notice(`${it.name ?? "아이템"}을(를) ${g.toLocaleString()}G에 팔았어요.`);
   }
@@ -1290,7 +1290,7 @@ export class World {
       const g = sellPrice(it);
       gold += g; n++;
       const enh = Number.isFinite(it.enh) ? it.enh : 0;
-      if (["전설", "신화", "심연"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
+      if (["전설", "신화", "심연", "유니크"].includes(it.rarity) || enh >= 10) itemLog(s.userId, "sell", { name: it.name, rarity: it.rarity, enh, gold: g });
       return false;
     });
     if (!n) return s.notice(skipped ? "잠긴 아이템은 팔 수 없어요." : "판매할 아이템을 찾지 못했어요. 가방을 다시 열어 주세요.");
@@ -1410,8 +1410,8 @@ export class World {
     const odds = enhanceOdds(it.enh);
     const r = secureRandom();
     let result;
-    if (r < odds.destroy && ["신화", "심연"].includes(it.rarity)) {
-      // 신화·심연은 터져도 사라지지 않고 강화 단계만 +0으로
+    if (r < odds.destroy && ["신화", "심연", "유니크"].includes(it.rarity)) {
+      // 신화·심연·유니크는 터져도 사라지지 않고 강화 단계만 +0으로
       result = "reset";
       it.enh = 0;
       if (where === "equip") refreshStats(s.unit);
