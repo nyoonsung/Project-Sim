@@ -250,10 +250,18 @@ function resize() {
   G.renderer?.setView(VIEW_W, VIEW_H, 0.5);
   const s = Math.max(1, Math.floor(Math.min(W / VIEW_W, H / VIEW_H)));
   const fs = Math.min(W / VIEW_W, H / VIEW_H);
-  // 정수 배율에 가까우면 정수(또렷), 아니면 창을 꽉 채움 (작은 창에서 화면이 작게 가운데 뜨는 문제)
-  const scale = fs >= 1 && !G.touch && fs - s < 0.15 ? s : fs;
-  cv.style.width = VIEW_W * scale + "px";
-  cv.style.height = VIEW_H * scale + "px";
+  // PC에서는 가능한 한 정수 배율만 사용해 픽셀 경계가 들쭉날쭉해지는 현상을 막는다.
+  // 화면이 남으면 검은 여백을 두고, 640x360 원본 픽셀의 선명함을 우선한다.
+  const scale = fs >= 1 && !G.touch ? s : fs;
+  const drawW = VIEW_W * scale, drawH = VIEW_H * scale;
+  cv.style.width = drawW + "px";
+  cv.style.height = drawH + "px";
+  if (!G.touch) {
+    // 중앙 정렬 좌표도 CSS 정수 픽셀에 맞춰 반 픽셀 위치에서 생기는 부드러움을 방지한다.
+    cv.style.left = Math.floor((W - drawW) / 2) + "px";
+    cv.style.top = Math.floor((H - drawH) / 2) + "px";
+    cv.style.transform = "none";
+  }
   G.scale = scale;
 }
 
