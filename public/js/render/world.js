@@ -414,11 +414,11 @@ export class Renderer {
       ctx.imageSmoothingEnabled = true;
       if (WHOLE_SCREEN.has(G.zone.weather)) {
         // 빛줄기처럼 한 장짜리 장면은 바둑판으로 깔면 네모 경계가 생김 → 화면 전체에 한 번, 밝게만 더함(어두운 배경은 안 덮음)
-        ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = 0.5;
+        ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = 0.34;
         ctx.drawImage(f, 0, 0, VW, VH);
         ctx.globalCompositeOperation = "source-over";
       } else {
-        ctx.globalAlpha = 0.45;
+        ctx.globalAlpha = 0.28;
         const ox = -(((cx % 320) + 320) % 320), oy = -(((cy % 180) + 180) % 180);
         for (let yy = oy; yy < VH; yy += 180) for (let xx = ox; xx < VW; xx += 320) ctx.drawImage(f, xx, yy, 320, 180);
       }
@@ -428,11 +428,11 @@ export class Renderer {
       wc.clearRect(0, 0, 320, 180);
       this.weather.render(wc, 0, 0);
       if (WHOLE_SCREEN.has(G.zone?.weather)) {
-        ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = 0.5; ctx.imageSmoothingEnabled = true;
+        ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = 0.34; ctx.imageSmoothingEnabled = true;
         ctx.drawImage(this.wcv, 0, 0, VW, VH);
         ctx.globalCompositeOperation = "source-over"; ctx.imageSmoothingEnabled = false;
       } else {
-        ctx.globalAlpha = G.kind === "town" ? 0.5 : 0.45;
+        ctx.globalAlpha = G.kind === "town" ? 0.36 : 0.30;
         const ox = -(((cx % 320) + 320) % 320), oy = -(((cy % 180) + 180) % 180);
         for (let yy = oy; yy < VH; yy += 180) for (let xx = ox; xx < VW; xx += 320) ctx.drawImage(this.wcv, xx, yy);
       }
