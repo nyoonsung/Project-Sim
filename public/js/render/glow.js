@@ -1,5 +1,7 @@
 // 색 빛번짐: 색마다 부드러운 원 그림을 한 번 만들어 두고(캐시), 매 프레임 모은 빛을 '더하기' 합성으로 그린다.
 // 어둠(조명) 계산에도 같은 목록을 써서 빛나는 곳은 밝게 뚫린다. 그라디언트를 매번 만들지 않아 가볍다.
+// 화면이 뿌옇게 덮이지 않도록 색 번짐의 밝기를 조금 절제한다.
+const GLOW_STRENGTH = 0.78;
 const cache = new Map();
 let list = [];
 
@@ -59,7 +61,7 @@ function glowChunk(cx, cy) {
   for (const [x, y, r, col, a] of staticList()) {
     if (x + r < x0 || y + r < y0 || x - r > x0 + CH || y - r > y0 + CH) continue;
     any = true;
-    g.globalAlpha = Math.min(1, a);
+    g.globalAlpha = Math.min(1, a) * GLOW_STRENGTH;
     g.drawImage(sprite(col), (x - r - x0) / 2, (y - r - y0) / 2, r, r);
   }
   c = any ? cv : null;
@@ -92,7 +94,7 @@ export function drawGlows(ctx, cx, cy, W, H) {
     const x = list[i] - bx, y = list[i + 1] - by, r = list[i + 2];
     if (x < -r || y < -r || x > W + r || y > H + r) continue;
     n++;
-    bctx.globalAlpha = Math.min(1, list[i + 4]);
+    bctx.globalAlpha = Math.min(1, list[i + 4]) * GLOW_STRENGTH;
     bctx.drawImage(sprite(list[i + 3]), (x - r) / 2, (y - r) / 2, r, r);
   }
   ctx.save();
